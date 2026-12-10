@@ -1,0 +1,195 @@
+plugins {
+    id 'java-library'
+    id 'maven-publish'
+    id 'idea'
+    id 'net.neoforged.moddev' version '2.0.143'
+    id 'com.diffplug.spotless'
+}
+
+version = mod_version
+group = mod_group_id
+
+base {
+    // The published artifact id. Consuming projects load the jar straight out of the local Maven
+    // repository with --fml.mavenRoots, so this name is part of the integration contract.
+    archivesName = mod_id
+}
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+// The API is published for other projects to compile against, so javadoc and sources are part of
+// the deliverable, not an afterthought.
+java {
+    withSourcesJar()
+    withJavadocJar()
+}
+
+spotless {
+    encoding 'UTF-8'
+    lineEndings 'UNIX'
+    enforceCheck false
+
+    java {
+        target 'src/*/java/**/*.java'
+        toggleOffOn()
+        importOrder(
+            'com|io|net.neoforged|org',
+            'net.minecraft',
+            'javax|java',
+            '',
+            '\\#'
+        )
+        removeUnusedImports()
+        eclipse().configFile('config/spotless/eclipse-java-formatter.xml')
+        trimTrailingWhitespace()
+        endWithNewline()
+    }
+
+    format 'misc', {
+        target '*.gradle', '*.properties', '.gitignore', '*.md', 'scripts/**/*.ps1'
+        trimTrailingWhitespace()
+        endWithNewline()
+    }
+}
+
+// Typed locals for the run blocks, where project properties do not resolve against RunModel.
+String bridgePort = providers.gradleProperty('bridgePort').getOrElse('9876')
+File bridgeRunDirectory = file('run/bridge')
+
+neoForge {
+    version = neo_version
+
+    parchment {
+        mappingsVersion = parchment_mappings_version
+        minecraftVersion = parchment_minecraft_version
+    }
+
+    runs {
+        configureEach {
+            logLevel = org.slf4j.event.Level.INFO
+            systemProperty 'terminal.ansi', 'true'
+        }
+
+        // A plain client, with the bridge loaded but asleep: no port property, no HTTP server.
+        // It exists to prove that the mod is inert unless a run asks for it.
+        client {
+            client()
+            programArguments.addAll('--username', 'Player1')
+        }
+
+        // The driven client. This is the only run that opens a socket, and the only one that may
+        // be steered from outside the game.
+        clientBridge {
+            client()
+            gameDirectory = bridgeRunDirectory
+            programArguments.addAll('--username', 'Player1')
+            programArguments.addAll('--width', '1280', '--height', '800')
+            systemProperty 'testbridge.port', bridgePort
+            // Registers the built-in demo state source, so the extension API can be exercised
+            // without a consuming mod present.
+            systemProperty 'testbridge.demoSource', 'true'
+        }
+    }
+
+    mods.maybeCreate(mod_id).sourceSet(sourceSets.main)
+}
+
+// Unit tests cover the JSON writer and the registry, which are deliberately free of Minecraft
+// types; the modding classpath is added anyway so a future test may touch client code.
+neoForge.addModdingDependenciesTo(sourceSets.test)
+
+dependencies {
+    compileOnly "org.jetbrains:annotations:$version_jetbrains_annotations"
+
+    testImplementation platform("org.junit:junit-bom:$version_junit")
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.withType(ProcessResources).configureEach {
+    var replaceProperties = [
+            minecraft_version      : minecraft_version,
+            minecraft_version_range: minecraft_version_range,
+            neo_version            : neo_version,
+            neo_version_range      : neo_version_range,
+            loader_version_range   : loader_version_range,
+            mod_id                 : mod_id,
+            mod_name               : mod_name,
+            mod_display_name       : mod_display_name,
+            mod_license            : mod_license,
+            mod_version            : mod_version,
+            mod_authors            : mod_authors,
+            mod_description        : mod_description,
+    ]
+    inputs.properties replaceProperties
+    filesMatching(['META-INF/neoforge.mods.toml']) {
+        expand replaceProperties
+    }
+}
+
+tasks.named('jar', Jar) {
+    manifest {
+        attributes([
+                'Implementation-Title'  : mod_name,
+                'Implementation-Version': mod_version,
+                // FML reads this to decide what the jar is. Declaring it keeps the jar loadable
+                // from a mods folder as well as from a Maven root.
+                'FMLModType'            : 'MOD',
+        ])
+    }
+}
+
+tasks.withType(Javadoc).configureEach {
+    options.addStringOption('Xdoclint:none', '-quiet')
+    options.encoding = 'UTF-8'
+}
+
+tasks.named('test', Test) {
+    useJUnitPlatform()
+    testLogging {
+        events 'failed'
+    }
+}
+
+// Distribution: mavenLocal. The README explains the choice; in short, a consuming project adds one
+// repository and one compileOnly dependency, and points a single development run at the same jar
+// with --fml.mavenRoots, so the bridge never reaches that project's own artifact.
+publishing {
+    publications {
+        bridge(MavenPublication) {
+            from components.java
+            artifactId = mod_id
+            pom {
+                name = mod_display_name
+                description = mod_description
+            }
+        }
+    }
+    repositories {
+        mavenLocal()
+    }
+}
+
+// `install` is the verb other build tools use for this; keep it as an alias so the README command
+// reads the same whichever tool the developer is used to.
+tasks.register('install') {
+    group = 'publishing'
+    description = 'Alias for publishToMavenLocal.'
+    dependsOn 'publishToMavenLocal'
+}
+
+idea {
+    module {
+        downloadSources = true
+        downloadJavadoc = true
+    }
+}
+
+// Deprecation details on demand, as in the consuming projects: NeoForge replaces vanilla methods
+// often enough that a silent note is worth turning into a named member.
+if (project.hasProperty('deprecation'))
+{
+    tasks.withType(JavaCompile).configureEach {
+        options.compilerArgs << '-Xlint:deprecation'
+    }
+}

@@ -1,0 +1,266 @@
+# Test Bridge
+
+A client-side NeoForge **1.21.1** development mod that lets a script or an agent drive a running
+development client: run commands, load a world, take screenshots, read game and mod state, quit.
+
+It is a tool, not content. It adds nothing to the game, it refuses to start outside a development
+environment, and a run that does not explicitly ask for it gets a mod that does nothing at all.
+
+## Why it exists
+
+Mod changes that are visible — water, fog, a HUD, a model — could not be checked without a person
+sitting in front of the client. The existing option, a third-party development mod driven over
+HTTP, was measured and found wanting on 1.21.1: its command path reflects a method that no longer
+exists on `LocalPlayer`, and synthetic typing and key presses do not reach the game. NeoForge ships
+nothing client-side for this; the ready-made alternatives are either for Fabric or are headless
+bots with no rendering at all.
+
+So this exists, as its own project rather than buried in one mod, because several mods need it:
+`Subnautica-Mod` first, then `Flans-Mod-Ultimate-2.0-1.21.1` and `Minecraft-Star-Wars-Project`.
+
+**The extension API is the product.** The HTTP server is the delivery mechanism. A consuming mod
+contributes its own values to the state response — the air a diving mechanic thinks the player has,
+the fog start and end the water renderer actually applied this frame — and a check that used to be
+"does this look right?" becomes a comparison of numbers.
+
+## Quick start
+
+```powershell
+./gradlew install
+```
+
+```powershell
+./gradlew runClientBridge
+```
+
+```powershell
+./scripts/smoke-test.ps1
+```
+
+`install` publishes the mod to the local Maven repository, where consuming projects pick it up.
+`runClientBridge` starts a client with the bridge listening on 127.0.0.1:9876. The smoke test
+drives that client end to end and asserts every step: it creates a flat world, runs a command and
+proves the world changed, writes a screenshot, reads a state source and calls an action registered
+through the public API, then quits the client.
+
+Drive it by hand with the same wrapper the smoke test uses:
+
+```powershell
+./scripts/bridge.ps1 world preset=flat gamemode=creative recreate=true
+```
+
+```powershell
+./scripts/bridge.ps1 command "time set noon"
+```
+
+```powershell
+./scripts/bridge.ps1 screenshot name=noon.png
+```
+
+```powershell
+./scripts/bridge.ps1 state sources=demo
+```
+
+Or with any HTTP client at all; `curl` needs nothing special.
+
+## Using it from another mod
+
+Three steps, and the example under `examples/consumer` is a working copy of all of them.
+
+**1.** Copy [scripts/test-bridge.gradle](scripts/test-bridge.gradle) into the consuming project's
+`scripts/` folder and apply it at the end of its `build.gradle`:
+
+```groovy
+apply from: 'scripts/test-bridge.gradle'
+```
+
+**2.** Add the version to its `gradle.properties`:
+
+```properties
+test_bridge_version=0.1.0
+```
+
+**3.** Register what that mod should report, behind a presence check:
+
+```java
+// Client setup of the consuming mod:
+if (ModList.get().isLoaded("testbridge"))
+    MyBridgeHooks.register();
+
+// MyBridgeHooks - the only class that mentions the bridge:
+static void register()
+{
+    TestBridge.registerStateSource("subnautica", state ->
+    {
+        LocalPlayer player = Minecraft.getInstance().player;
+        state.put("oxygen", player == null ? -1 : OxygenState.of(player).breath());
+        state.object("fog", fog ->
+        {
+            fog.put("start", WaterFog.lastAppliedStart());
+            fog.put("end", WaterFog.lastAppliedEnd());
+        });
+    });
+}
+```
+
+Then, in the consuming project:
+
+```powershell
+./gradlew runClientBridge
+```
+
+The literal string `"testbridge"` in the check is deliberate: naming a constant from the bridge
+would load a bridge class before the check, which is the one thing the check is there to prevent.
+
+### What that arrangement guarantees
+
+- The bridge is a `compileOnly` dependency, so it **cannot** end up in the consuming project's own
+  jar, and it is never on a server or datagen classpath.
+- At runtime it is added to **one** run, by pointing FML at the local Maven repository with
+  `--fml.mavenRoots` and naming the artifact with `--fml.mods`. It is not copied into any mods
+  folder, so no other run — not the normal client, not a server — can pick it up by accident.
+- Only that run sets `testbridge.port`, and without that property the mod opens no socket.
+
+### Why mavenLocal, and not the alternatives
+
+| Option | Why not |
+| --- | --- |
+| **mavenLocal** | Chosen. One `./gradlew install` here, one `compileOnly` line there, and the jar sits at a path FML can load from directly. A consuming project needs no network and no checked-in binary. |
+| Composite build (`includeBuild`) | Would pull a second NeoForge ModDev build into every consuming project's configuration, slowing every build for a tool used in one run. It also ties the two checkouts together on disk. |
+| Hash-checked jar download | The pattern this project's `minecraft-mcp.gradle` uses for a *third-party* mod, and right for one: a pinned release with a known hash. Wrong here, because this is the user's own code under active change — every edit would mean a release and a new hash in three projects. |
+
+If the bridge ever stabilises and gets published somewhere, the download route becomes the better
+one, and only `scripts/test-bridge.gradle` has to change.
+
+## HTTP endpoints
+
+All answers are JSON. A failure answers `{"ok": false, "error": "..."}` with a status that
+distinguishes a bad request (400), a wrong state such as no world loaded (409) and a broken bridge
+(500).
+
+| Endpoint | Method | What it does |
+| --- | --- | --- |
+| `/health` | GET | Answers while the client is still loading. `clientReady` turns true once the game loop has ticked — poll this rather than guessing a start-up time. |
+| `/state` | GET | The whole state: client, world, player, loaded mods, and every registered state source. `?sources=a,b` narrows to named sources, `?vanilla=false` drops everything but them. |
+| `/sources` | GET | The names a consuming mod has registered, state sources and actions. |
+| `/command` | POST | Runs a chat command. `?command=time+set+noon`, or the command as the request body. A leading `/` is optional. |
+| `/screenshot` | POST | Writes a PNG into the run's `screenshots` folder and answers with its absolute path, size and pixel dimensions. `?name=` sets the file name. |
+| `/action` | POST | Runs an action a consuming mod registered. `?name=...`, plus whatever parameters that action reads. |
+| `/wait` | POST | Waits for client ticks: `?ticks=40`. This is how a script waits for a world to settle before a screenshot, instead of sleeping and hoping. |
+| `/world` | POST | Creates or opens a single-player world and enters it. `?preset=flat&gamemode=creative&difficulty=peaceful&seed=1&cheats=true&recreate=true`. `preset` takes any registered world preset, a mod's own included. |
+| `/leave` | POST | Leaves the world back to the title screen. |
+| `/quit` | POST | Ends the client. Leaves the world first so it is saved, unless `?save=false`. |
+
+The answer to `/command` means the command was sent, not that it did anything: the server replies
+asynchronously. Check the effect with `/state` — which is what state sources are for.
+
+## The extension API
+
+Four small types in `dev.testbridge.api`, none of which mentions Minecraft, so the code a consuming
+mod writes against them can be unit-tested without a game.
+
+- **`TestBridge`** — the facade. `registerStateSource(name, source)`, `registerAction(name, action)`
+  and their removals. Registration always succeeds whether or not the HTTP server is running, so a
+  consuming mod registers unconditionally and never branches on the bridge being active.
+- **`StateSource`** — `void writeState(StateBuilder state)`. Appears as `sources.<name>` in
+  `/state`.
+- **`StateBuilder`** / **`ArrayBuilder`** — write values, nested objects and arrays. `NaN` and the
+  infinities are written as `null`, so a broken fog value stays visible instead of producing
+  unparseable JSON.
+- **`BridgeAction`** — `void run(ActionRequest request, StateBuilder result)`, reachable as
+  `POST /action?name=...`. For the things a chat command cannot express. If a `/`-command can do
+  it, use the command.
+
+### Two rules
+
+**State sources and actions run on the client thread.** The bridge hands the call to
+`Minecraft.getInstance().submit(...)` and waits, so reading `Minecraft`, the level and the player
+directly is safe and needs no synchronisation of your own. For the same reason the body must be
+quick and must never block: it runs between two frames.
+
+**Report what the game did, not what it was asked to do.** A renderer that remembers the fog
+density it last applied is what makes a rendering change checkable. A source that recomputes the
+value it thinks it should have applied proves nothing.
+
+Names are lower case from `a-z 0-9 . _ -`, at most 64 characters. Use the mod id as the name of the
+main source, so two consuming mods in one run cannot collide.
+
+## Safety
+
+The bridge can run commands as the player, so the question is who can reach it.
+
+- **Dist.CLIENT**, so the class is never constructed on a dedicated server.
+- **`FMLLoader.isProduction()`**, and there is no property that overrides it: a jar that reached a
+  real installation by accident opens no socket and says so in the log.
+- **`testbridge.port` must be set.** No property, no server. This is what keeps the bridge inert in
+  every run of a consuming project except the one that asks for it.
+- **Loopback only**, spelled out as the IPv4 address `127.0.0.1` rather than taken from
+  `InetAddress.getLoopbackAddress()` — on this platform that returns `::1`, and the result is a
+  bridge that answers `http://[::1]:9876` while refusing `http://127.0.0.1:9876`, which looks
+  exactly like a bridge that failed to start.
+- **An optional token.** Set `testbridge.token` (`-PbridgeToken=...` in a consuming project) and
+  every request must carry it as the `X-TestBridge-Token` header or a `token` query parameter. It
+  is compared in constant time. Worth setting on a machine other people can reach, because anything
+  that can open that socket can play the game.
+- A foreign `Host` header is refused, which is what a web page driving a developer's open browser
+  at the loopback address would send.
+
+## Things worth knowing
+
+**Pause on lost focus.** A single-player game pauses when its window loses focus, and a driven
+client never has focus. The client keeps answering requests while paused — it drains its task queue
+every frame — but the world stops advancing, so a command lands and nothing happens, which reads
+exactly like a broken mod. A bridged run therefore turns `pauseOnLostFocus` off in memory at
+start-up. It is not written to `options.txt`, because a consuming project may point its driven run
+at the same game directory as its normal client. `-Dtestbridge.keepPauseOnLostFocus` keeps the
+vanilla behaviour.
+
+**Why world loading is on its own path.** `/world` and `/leave` run from inside
+`Minecraft.tick()`, not from the client's task queue like every other endpoint.
+`Minecraft.doWorldLoad` does not return until the integrated server is ready, and while it waits it
+drives its own render loop. Called from a submitted task that was measured to never finish: the
+integrated server's first tick stopped making progress and the client span in the wait loop until
+it was killed. Vanilla reaches the same code from a screen's button handler, which runs inside
+`Minecraft.tick()`, and from there it completes in a few seconds. So the bridge calls it from the
+same place vanilla does. Tick events stop firing while a world loads, so a request queued behind
+one waits for it — which is why only world operations use that path.
+
+**Timeouts.** A client-thread call gives up after 10 seconds by default
+(`-Dtestbridge.timeoutMillis`); world loading gets 180. A timeout answers 504 rather than hanging.
+
+**Screenshots** are written asynchronously by Minecraft, on an IO thread. The bridge waits for that
+write before answering, so a 200 means the PNG is on disk, not that one was requested.
+
+## Project layout
+
+| Path | What is there |
+| --- | --- |
+| `src/main/java/dev/testbridge/api` | The public API. The part that matters, and the part to keep stable. |
+| `src/main/java/dev/testbridge/internal` | The HTTP server, the JSON writer, the client-thread plumbing, the vanilla half of the state. |
+| `src/test/java` | Unit tests for the JSON writer and the registry, which need no game. |
+| `scripts/bridge.ps1` | A thin wrapper around the endpoints. |
+| `scripts/smoke-test.ps1` | The end-to-end check. |
+| `scripts/test-bridge.gradle` | The drop-in for consuming projects. |
+| `examples/consumer` | A separate Gradle build that uses the drop-in, as a real consuming project would. |
+
+Run the example consumer, which registers a state source and an action of its own:
+
+```powershell
+./gradlew -p examples/consumer runClientBridge
+```
+
+## Development
+
+```powershell
+./gradlew build
+```
+
+```powershell
+./gradlew spotlessApply
+```
+
+Java 21, Allman braces, as the Spotless Eclipse config enforces. Comments say **why**, not what.
+
+The mod compiles against one NeoForge build but declares a wide runtime range, because a consuming
+project may sit a few builds either side of it. It touches a handful of long-lived client methods,
+all of them named in this README where the choice was not obvious.
