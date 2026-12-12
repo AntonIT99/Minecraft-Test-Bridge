@@ -6,6 +6,25 @@ development client: run commands, load a world, take screenshots, read game and 
 It is a tool, not content. It adds nothing to the game, it refuses to start outside a development
 environment, and a run that does not explicitly ask for it gets a mod that does nothing at all.
 
+## Two Minecraft versions
+
+One repository, two branches, each with its own worktree:
+
+| Branch | Worktree | Loader | Java | Published as |
+| --- | --- | --- | --- | --- |
+| `master` | `Minecraft-Test-Bridge` | NeoForge 1.21.1 | 21 | `dev.testbridge:testbridge` |
+| `1.20.1-forge` | `Minecraft-Test-Bridge-1.20.1` | Forge 1.20.1 | 17 | `dev.testbridge:testbridge-1.20.1` |
+
+They are the same tool: the same endpoints, the same `dev.testbridge.api`, the same JSON shapes,
+the same `scripts/bridge.ps1` and `scripts/smoke-test.ps1`. A driving script does not need to know
+which one it is talking to, and a consuming mod's hook class compiles unchanged against either. So
+a feature asked for by one project is implemented on both versions unless the version it was asked
+for is the only one where it means anything — see `docs/version-parity.md` for what differs, and
+`AGENTS.md` for the rule.
+
+The branches never merge into each other, because the loader-facing code differs. Changes are
+ported by hand.
+
 ## Why it exists
 
 Mod changes that are visible — water, fog, a HUD, a model — could not be checked without a person
@@ -16,7 +35,8 @@ nothing client-side for this; the ready-made alternatives are either for Fabric 
 bots with no rendering at all.
 
 So this exists, as its own project rather than buried in one mod, because several mods need it:
-`Subnautica-Mod` first, then `Flans-Mod-Ultimate-2.0-1.21.1` and `Minecraft-Star-Wars-Project`.
+`Subnautica-Mod` first, then `Flans-Mod-Ultimate-2.0-1.21.1` and `Minecraft-Star-Wars-Project` on
+1.21.1, and `Flans-Mod-Ultimate-2.0` on 1.20.1 — which is why the tool exists for both versions.
 
 **The extension API is the product.** The HTTP server is the delivery mechanism. A consuming mod
 contributes its own values to the state response — the air a diving mechanic thinks the player has,
@@ -242,6 +262,7 @@ write before answering, so a 200 means the PNG is on disk, not that one was requ
 | `scripts/smoke-test.ps1` | The end-to-end check. |
 | `scripts/test-bridge.gradle` | The drop-in for consuming projects. |
 | `examples/consumer` | A separate Gradle build that uses the drop-in, as a real consuming project would. |
+| `docs/version-parity.md` | What differs between the 1.21.1 and the 1.20.1 branch, and why. |
 
 Run the example consumer, which registers a state source and an action of its own:
 
@@ -259,7 +280,9 @@ Run the example consumer, which registers a state source and an action of its ow
 ./gradlew spotlessApply
 ```
 
-Java 21, Allman braces, as the Spotless Eclipse config enforces. Comments say **why**, not what.
+Java 21 here, Allman braces, as the Spotless Eclipse config enforces. Comments say **why**, not
+what. The 1.20.1 branch is on Java 17, so a new feature that reaches for a language or library
+feature 17 lacks makes itself harder to port for no gain.
 
 The mod compiles against one NeoForge build but declares a wide runtime range, because a consuming
 project may sit a few builds either side of it. It touches a handful of long-lived client methods,
