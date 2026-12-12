@@ -57,7 +57,9 @@ the fog start and end the water renderer actually applied this frame — and a c
 ./scripts/smoke-test.ps1
 ```
 
-`install` publishes the mod to the local Maven repository, where consuming projects pick it up.
+`install` publishes the mod to the local Maven repository, which consuming projects consult before
+the published copy — that is how an unreleased change reaches them. See "Publishing" for the
+released route.
 `runClientBridge` starts a client with the bridge listening on 127.0.0.1:9876. The smoke test
 drives that client end to end and asserts every step: it creates a flat world, runs a command and
 proves the world changed, writes a screenshot, reads a state source and calls an action registered
@@ -136,21 +138,45 @@ would load a bridge class before the check, which is the one thing the check is 
 
 - The bridge is a `compileOnly` dependency, so it **cannot** end up in the consuming project's own
   jar, and it is never on a server or datagen classpath.
-- At runtime it is added to **one** run, by pointing FML at the local Maven repository with
-  `--fml.mavenRoots` and naming the artifact with `--fml.mods`. It is not copied into any mods
-  folder, so no other run — not the normal client, not a server — can pick it up by accident.
+- At runtime it is added to **one** run, by laying the resolved module out under that project's
+  `build/testbridge-maven`, pointing FML at that directory with `--fml.mavenRoots` and naming the
+  artifact with `--fml.mods`. It is not copied into any mods folder, so no other run — not the
+  normal client, not a server — can pick it up by accident.
 - Only that run sets `testbridge.port`, and without that property the mod opens no socket.
 
-### Why mavenLocal, and not the alternatives
+### Why a static Maven repository, and not the alternatives
 
 | Option | Why not |
 | --- | --- |
-| **mavenLocal** | Chosen. One `./gradlew install` here, one `compileOnly` line there, and the jar sits at a path FML can load from directly. A consuming project needs no network and no checked-in binary. |
+| **A static Maven repository, with mavenLocal first** | Chosen. The `maven` branch of this repository is served by GitHub Pages, so a consuming project resolves the bridge with one repository and one `compileOnly` line — a fresh clone and a CI runner included, which a local install alone cannot serve. `./gradlew install` here still wins locally, so iterating on the bridge needs no publish. |
 | Composite build (`includeBuild`) | Would pull a second NeoForge ModDev build into every consuming project's configuration, slowing every build for a tool used in one run. It also ties the two checkouts together on disk. |
 | Hash-checked jar download | The pattern this project's `minecraft-mcp.gradle` uses for a *third-party* mod, and right for one: a pinned release with a known hash. Wrong here, because this is the user's own code under active change — every edit would mean a release and a new hash in three projects. |
+| A checked-in jar | Would put a binary of this project into three repositories, each needing a manual refresh on every API change. |
 
-If the bridge ever stabilises and gets published somewhere, the download route becomes the better
-one, and only `scripts/test-bridge.gradle` has to change.
+## Publishing
+
+The bridge is published to the static Maven repository that this repository's `maven` branch serves
+through GitHub Pages at <https://antonit99.github.io/Minecraft-Test-Bridge/>. The `Publish`
+workflow ([.github/workflows/publish.yml](.github/workflows/publish.yml)) runs only when started by
+hand, on the branch whose Minecraft version should be published. Never start it without the user
+asking.
+
+One-time setup, done by the user:
+
+1. Create an empty `maven` branch in this repository holding a `README.md` and an empty
+   `.nojekyll`, and enable GitHub Pages for `maven`, root folder.
+2. Nothing else: the workflow pushes with the repository's own `GITHUB_TOKEN`.
+
+Each release, per branch:
+
+1. Decide whether `mod_version` in `gradle.properties` needs a bump. Overwriting a published
+   version works, but consuming builds cache a resolved version, so a bump is the honest way to
+   hand out a changed API — and the consuming projects then bump `test_bridge_version` with it.
+2. Make sure `./gradlew build` passes.
+3. Run `Publish` on the branch, from the Actions tab.
+
+Both branches publish into the same repository under different artifact ids, so neither overwrites
+the other.
 
 ## HTTP endpoints
 
