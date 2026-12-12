@@ -161,9 +161,12 @@ tasks.named('test', Test) {
     }
 }
 
-// Distribution: mavenLocal. The README explains the choice; in short, a consuming project adds one
-// repository and one compileOnly dependency, and points a single development run at the same jar
-// with --fml.mavenRoots, so the bridge never reaches that project's own artifact.
+// Distribution: mavenLocal while iterating on the bridge itself, plus the static Maven repository
+// that this repository's `maven` branch serves through GitHub Pages, so a consuming project's CI
+// resolves the bridge without a local install. The README explains the choice; in short, a
+// consuming project adds one repository and one compileOnly dependency, and points a single
+// development run at the same jar with --fml.mavenRoots, so the bridge never reaches that
+// project's own artifact.
 publishing {
     publications {
         bridge(MavenPublication) {
@@ -177,6 +180,16 @@ publishing {
     }
     repositories {
         mavenLocal()
+        // Checkout of the `maven` branch, used only when given with -PbridgeMavenRepoDir=<dir> or
+        // BRIDGE_MAVEN_REPO_DIR. The Publish workflow passes it; a local build never does, so
+        // `install` still publishes to mavenLocal alone.
+        String bridgeMavenRepoDir = findProperty('bridgeMavenRepoDir')?.toString() ?: System.getenv('BRIDGE_MAVEN_REPO_DIR')
+        if (bridgeMavenRepoDir) {
+            maven {
+                name = 'bridgePages'
+                url = file(bridgeMavenRepoDir).toURI()
+            }
+        }
     }
 }
 

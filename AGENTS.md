@@ -90,6 +90,11 @@ which is the one that breaks silently:
 ./gradlew -p examples/consumer runClientBridge
 ```
 
+A change to the API, to `scripts/test-bridge.gradle` or to anything a consuming project compiles
+against reaches those projects' CI only once it is published: the `Publish` workflow pushes to this
+repository's `maven` branch, and "Publishing" in `README.md` has the steps. It is manual, and
+starting it, pushing to that branch or bumping `mod_version` needs the user's word.
+
 And unless the change is genuinely 1.20.1-only, do the same in the other worktree before you call
 it done:
 

@@ -1,0 +1,79 @@
+name: Publish
+
+# Publishes the bridge of the selected branch to the static Maven repository that this
+# repository's `maven` branch serves through GitHub Pages, so a consuming project resolves the
+# bridge without installing it locally. Manual only: run it from the Actions tab on the branch
+# whose Minecraft version should be published. See "Publishing" in README.md for the one-time
+# setup and the release steps. Never start it without the user asking.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  # One publish at a time, since every run pushes to the same branch.
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish from ${{ github.ref_name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Select JDK for the branch
+        id: jdk
+        run: |
+          case "${{ github.ref_name }}" in
+            master) echo "version=21" >> "$GITHUB_OUTPUT" ;;
+            1.20.1-forge) echo "version=17" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::No publishing is set up for branch ${{ github.ref_name }}"; exit 1 ;;
+          esac
+
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Checkout the Maven branch
+        uses: actions/checkout@v5
+        with:
+          ref: maven
+          path: maven-repo
+
+      - name: Setup JDK ${{ steps.jdk.outputs.version }}
+        uses: actions/setup-java@v5
+        with:
+          java-version: ${{ steps.jdk.outputs.version }}
+          distribution: temurin
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v5
+
+      - name: Make Gradle wrapper executable
+        run: chmod +x gradlew
+
+      - name: Run unit tests
+        run: ./gradlew test --stacktrace --console=plain
+
+      - name: Publish the bridge
+        run: ./gradlew publishBridgePublicationToBridgePagesRepository -PbridgeMavenRepoDir="$GITHUB_WORKSPACE/maven-repo" --stacktrace --console=plain
+
+      - name: Push to the Maven branch
+        working-directory: maven-repo
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898333+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Nothing to push: this version is already published, byte for byte."
+            exit 0
+          fi
+          git commit -m "Publish ${{ github.ref_name }} ${{ github.sha }}"
+          git push
+
+      - name: Keep the published jars
+        uses: actions/upload-artifact@v4
+        with:
+          name: testbridge-${{ github.ref_name }}
+          path: build/libs/*.jar
