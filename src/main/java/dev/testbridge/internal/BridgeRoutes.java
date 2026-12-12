@@ -5,9 +5,12 @@ import com.sun.net.httpserver.HttpHandler;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
+import net.minecraft.client.gui.screens.GenericDirtMessageScreen;
+import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.Difficulty;
@@ -130,8 +133,9 @@ public final class BridgeRoutes
      *
      * <p>
      * It goes through {@code player.connection.sendCommand(String)}. There is no command method on
-     * {@code LocalPlayer} in 1.21.1, and typing into the chat screen from outside the game does not
-     * work — both were measured before this project existed, which is half the reason it exists.
+     * {@code LocalPlayer} in 1.20.1 either, and typing into the chat screen from outside the game
+     * does not work — both were measured before this project existed, which is half the reason it
+     * exists.
      */
     private static void command(HttpExchange exchange) throws IOException
     {
@@ -334,15 +338,17 @@ public final class BridgeRoutes
             }
             if (exists)
             {
-                minecraft.createWorldOpenFlows().openWorld(name, () ->
-                {
-                });
+                // 1.21.1 has openWorld(name, onFail); 1.20.1 only has loadLevel(lastScreen, name),
+                // where lastScreen is where the client lands if the world cannot be opened. The
+                // current screen is the honest answer: on a driven run that is the title screen.
+                minecraft.createWorldOpenFlows().loadLevel(minecraft.screen, name);
                 return "opened";
             }
             LevelSettings settings = new LevelSettings(name, gameType, false, difficulty, cheats, new GameRules(), WorldDataConfiguration.DEFAULT);
             WorldOptions options = new WorldOptions(seed, structures, bonusChest);
+            // No trailing screen argument on 1.20.1: createFreshLevel takes four parameters.
             minecraft.createWorldOpenFlows().createFreshLevel(name, settings, options, registries -> registries.registryOrThrow(Registries.WORLD_PRESET).getHolder(preset)
-                .orElseThrow(() -> new BridgeException(400, "No world preset " + presetId)).value().createWorldDimensions(), null);
+                .orElseThrow(() -> new BridgeException(400, "No world preset " + presetId)).value().createWorldDimensions());
             return "created";
         }, WORLD_TIMEOUT_MILLIS);
 
@@ -365,7 +371,11 @@ public final class BridgeRoutes
             if (minecraft.level == null)
                 throw new BridgeException(409, "No world is loaded");
             minecraft.level.disconnect();
-            minecraft.disconnect();
+            // 1.20.1 has no Minecraft.disconnect(). clearLevel is what that method calls
+            // underneath, and the dirt screen is the one the pause menu hands it, so the
+            // integrated server has somewhere to render while it finishes saving.
+            minecraft.clearLevel(new GenericDirtMessageScreen(Component.translatable("menu.savingLevel")));
+            minecraft.setScreen(new TitleScreen());
         }, WORLD_TIMEOUT_MILLIS);
         HttpSupport.respond(exchange, 200, JsonWriter.document(state -> state.put("ok", true)));
     }
@@ -394,7 +404,7 @@ public final class BridgeRoutes
                 if (save && minecraft.level != null)
                 {
                     minecraft.level.disconnect();
-                    minecraft.disconnect();
+                    minecraft.clearLevel(new GenericDirtMessageScreen(Component.translatable("menu.savingLevel")));
                 }
                 minecraft.stop();
             });

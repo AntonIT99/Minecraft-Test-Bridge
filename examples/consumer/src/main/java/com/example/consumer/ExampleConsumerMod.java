@@ -1,11 +1,10 @@
 package com.example.consumer;
 
-import net.neoforged.api.distmarker.Dist;
-import net.neoforged.bus.api.IEventBus;
-import net.neoforged.fml.ModContainer;
-import net.neoforged.fml.ModList;
-import net.neoforged.fml.common.Mod;
-import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
+import net.minecraftforge.eventbus.api.IEventBus;
+import net.minecraftforge.fml.ModList;
+import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent;
+import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -18,16 +17,17 @@ import org.slf4j.LoggerFactory;
  * {@code dev.testbridge} must not be loaded unless the mod is there. Keeping every such mention
  * inside {@link ExampleBridgeHooks} means the JVM only loads that class after the check passes.
  */
-@Mod(value = ExampleConsumerMod.MOD_ID, dist = Dist.CLIENT)
+@Mod(ExampleConsumerMod.MOD_ID)
 public final class ExampleConsumerMod
 {
     public static final String MOD_ID = "bridgeexample";
 
     private static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
 
-    public ExampleConsumerMod(IEventBus modBus, ModContainer container)
+    public ExampleConsumerMod(FMLJavaModLoadingContext context)
     {
-        modBus.addListener(FMLClientSetupEvent.class, event -> event.enqueueWork(this::registerBridgeHooks));
+        IEventBus modBus = context.getModEventBus();
+        modBus.addListener((FMLClientSetupEvent event) -> event.enqueueWork(this::registerBridgeHooks));
     }
 
     private void registerBridgeHooks()

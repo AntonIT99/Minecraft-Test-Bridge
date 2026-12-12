@@ -12,15 +12,15 @@ description='''A mod that does nothing but report its own state through the Test
 # that is present in exactly one run. The code checks for it with ModList instead.
 
 [[dependencies.${mod_id}]]
-    modId="neoforge"
-    type="required"
-    versionRange="${neo_version_range}"
+    modId="forge"
+    mandatory=true
+    versionRange="${forge_version_range}"
     ordering="AFTER"
     side="BOTH"
 
 [[dependencies.${mod_id}]]
     modId="minecraft"
-    type="required"
+    mandatory=true
     versionRange="${minecraft_version_range}"
     ordering="AFTER"
     side="BOTH"

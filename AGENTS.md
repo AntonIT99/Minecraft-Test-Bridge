@@ -3,10 +3,10 @@
 ## What this project is
 
 A client-side development mod that lets a script or an agent drive a running development client
-over HTTP. One repository carries it for two Minecraft versions: **NeoForge 1.21.1** on `master`
-and **Forge 1.20.1** on `1.20.1-forge`. Shared by several mod projects of the same author:
-`Minecraft-Subnautica-Project/Subnautica-Mod`, `Flans-Mod-Ultimate-2.0-1.21.1` and
-`Minecraft-Star-Wars-Project` on 1.21.1, `Flans-Mod-Ultimate-2.0` on 1.20.1.
+over HTTP. One repository carries it for two Minecraft versions, and **this worktree is the Forge
+1.20.1 one** (`1.20.1-forge`); `master` is NeoForge 1.21.1. Shared by several mod projects of the
+same author: `Flans-Mod-Ultimate-2.0` on 1.20.1, and `Minecraft-Subnautica-Project/Subnautica-Mod`,
+`Flans-Mod-Ultimate-2.0-1.21.1` and `Minecraft-Star-Wars-Project` on 1.21.1.
 
 Read `README.md` first. It carries the reasoning this file does not repeat.
 
@@ -30,10 +30,9 @@ script or a consuming mod's hook class does not care which version it is pointed
   cannot work, the endpoint or field still exists there and answers with a clear error, so a script
   gets a 4xx with a reason instead of a 404 it has to interpret.
 - The two branches never merge into each other: the loader-facing code differs. Port by hand.
-  `src/main/java/dev/testbridge/api`, `internal/JsonWriter`, `internal/BridgeServer`,
-  `internal/BridgeSettings`, `internal/HttpSupport`, `internal/BridgeException`, `src/test` and
-  `scripts/bridge.ps1` / `scripts/smoke-test.ps1` are identical on both branches and can be copied
-  verbatim; everything else needs reading. `docs/version-parity.md` lists what differs and why.
+  `docs/version-parity.md` lists which files are identical on both branches — most of them — and
+  what differs in the handful that are not, with the reason for each. Keep it current: it is part
+  of the change, not a note about it.
 
 ## Non-negotiables
 
@@ -42,10 +41,11 @@ script or a consuming mod's hook class does not care which version it is pointed
    consuming mods can unit-test against it. It is also the contract that keeps the two versions
    interchangeable, so a change here is a change on both branches.
 2. **The bridge knows nothing about any consuming mod.** No mod id, no feature, no special case
-   belongs in this repository. If Subnautica needs something, it needs a state source or an action
-   of its own, through the public API.
-3. **The three gates stay.** Client dist, `FMLLoader.isProduction()`, and the `testbridge.port`
-   property. No property may override the production check. Loopback stays spelled out as IPv4.
+   belongs in this repository. If Flan's needs something, it needs a state source or an action of
+   its own, through the public API.
+3. **The three gates stay.** The client-side check (`FMLEnvironment.dist`, because Forge 1.20.1's
+   `@Mod` has no `dist` attribute), `FMLLoader.isProduction()`, and the `testbridge.port` property.
+   No property may override the production check. Loopback stays spelled out as IPv4.
 4. **Anything touching game state runs on the client thread**, through `ClientThread` — or, for
    world operations only, through `ClientTickQueue`. The README says why those are two different
    paths; do not merge them without re-measuring.
@@ -55,6 +55,9 @@ script or a consuming mod's hook class does not care which version it is pointed
    loopback, the world-loading deadlock, the asynchronous screenshot write. Keep that habit, and
    keep the comment with the code it explains.
 7. **Both versions, or a reason.** See *Two versions, one tool* above.
+8. **The jar stays in named mappings.** `obfuscateJar = false` is deliberate and
+   `docs/version-parity.md` says why: a reobfuscated jar cannot load in a development run, which is
+   the only place this mod is ever loaded.
 
 ## Before you finish a change
 
@@ -87,17 +90,17 @@ which is the one that breaks silently:
 ./gradlew -p examples/consumer runClientBridge
 ```
 
-And unless the change is genuinely 1.21.1-only, do the same in the other worktree before you call
+And unless the change is genuinely 1.20.1-only, do the same in the other worktree before you call
 it done:
 
 ```powershell
-cd ../Minecraft-Test-Bridge-1.20.1
+cd ../Minecraft-Test-Bridge
 ```
 
 ## Conventions
 
-- Java 21 on `master`, Java 17 on `1.20.1-forge` — so a new feature must not reach for a language
-  or library feature 17 lacks unless it genuinely needs it.
+- Java 17 here, Java 21 on `master` — so code written here ports upward unchanged, and a feature
+  written there must not reach for a language or library feature 17 lacks without needing it.
 - Allman braces, as the Spotless Eclipse config enforces.
 - Mod id and package root: `testbridge` / `dev.testbridge`, on both versions.
 - Versions live in `gradle.properties` only.

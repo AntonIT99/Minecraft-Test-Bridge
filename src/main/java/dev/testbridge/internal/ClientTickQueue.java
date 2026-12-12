@@ -1,7 +1,7 @@
 package dev.testbridge.internal;
 
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
 
 import net.minecraft.client.Minecraft;
 
@@ -40,8 +40,12 @@ public final class ClientTickQueue
     {}
 
     @SubscribeEvent
-    public static void onClientTick(ClientTickEvent.Post event)
+    public static void onClientTick(TickEvent.ClientTickEvent event)
     {
+        // END, the phase that fires after the tick body, is still inside Minecraft.tick() - which
+        // is the whole point of this class.
+        if (event.phase != TickEvent.Phase.END)
+            return;
         Runnable task;
         while ((task = PENDING.poll()) != null)
             task.run();

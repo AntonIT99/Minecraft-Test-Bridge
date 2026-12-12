@@ -1,7 +1,8 @@
 # Test Bridge
 
-A client-side NeoForge **1.21.1** development mod that lets a script or an agent drive a running
+A client-side Forge **1.20.1** development mod that lets a script or an agent drive a running
 development client: run commands, load a world, take screenshots, read game and mod state, quit.
+This is the 1.20.1 branch; `master` is the NeoForge 1.21.1 one, and the two are the same tool.
 
 It is a tool, not content. It adds nothing to the game, it refuses to start outside a development
 environment, and a run that does not explicitly ask for it gets a mod that does nothing at all.
@@ -29,10 +30,10 @@ ported by hand.
 
 Mod changes that are visible — water, fog, a HUD, a model — could not be checked without a person
 sitting in front of the client. The existing option, a third-party development mod driven over
-HTTP, was measured and found wanting on 1.21.1: its command path reflects a method that no longer
-exists on `LocalPlayer`, and synthetic typing and key presses do not reach the game. NeoForge ships
-nothing client-side for this; the ready-made alternatives are either for Fabric or are headless
-bots with no rendering at all.
+HTTP, was measured and found wanting: its command path reflects a method that exists on
+`LocalPlayer` on neither 1.20.1 nor 1.21.1, and synthetic typing and key presses do not reach the
+game. Neither loader ships anything client-side for this; the ready-made alternatives are either
+for Fabric or are headless bots with no rendering at all.
 
 So this exists, as its own project rather than buried in one mod, because several mods need it:
 `Subnautica-Mod` first, then `Flans-Mod-Ultimate-2.0-1.21.1` and `Minecraft-Star-Wars-Project` on
@@ -146,7 +147,7 @@ would load a bridge class before the check, which is the one thing the check is 
 | Option | Why not |
 | --- | --- |
 | **mavenLocal** | Chosen. One `./gradlew install` here, one `compileOnly` line there, and the jar sits at a path FML can load from directly. A consuming project needs no network and no checked-in binary. |
-| Composite build (`includeBuild`) | Would pull a second NeoForge ModDev build into every consuming project's configuration, slowing every build for a tool used in one run. It also ties the two checkouts together on disk. |
+| Composite build (`includeBuild`) | Would pull a second ModDevGradle build into every consuming project's configuration, slowing every build for a tool used in one run. It also ties the two checkouts together on disk. |
 | Hash-checked jar download | The pattern this project's `minecraft-mcp.gradle` uses for a *third-party* mod, and right for one: a pinned release with a known hash. Wrong here, because this is the user's own code under active change — every edit would mean a release and a new hash in three projects. |
 
 If the bridge ever stabilises and gets published somewhere, the download route becomes the better
@@ -209,7 +210,9 @@ main source, so two consuming mods in one run cannot collide.
 
 The bridge can run commands as the player, so the question is who can reach it.
 
-- **Dist.CLIENT**, so the class is never constructed on a dedicated server.
+- **Client side only.** Forge 1.20.1's `@Mod` has no `dist` attribute, so where 1.21.1 lets the
+  annotation refuse to construct the class on a dedicated server, this version checks
+  `FMLEnvironment.dist` and registers nothing. Same gate, the only place this loader offers it.
 - **`FMLLoader.isProduction()`**, and there is no property that overrides it: a jar that reached a
   real installation by accident opens no socket and says so in the log.
 - **`testbridge.port` must be set.** No property, no server. This is what keeps the bridge inert in
@@ -280,10 +283,10 @@ Run the example consumer, which registers a state source and an action of its ow
 ./gradlew spotlessApply
 ```
 
-Java 21 here, Allman braces, as the Spotless Eclipse config enforces. Comments say **why**, not
-what. The 1.20.1 branch is on Java 17, so a new feature that reaches for a language or library
-feature 17 lacks makes itself harder to port for no gain.
+Java 17 here, Allman braces, as the Spotless Eclipse config enforces. Comments say **why**, not
+what. 17 is the lower bound of the two branches, so code written here ports to 1.21.1 unchanged;
+code written there must not reach for a language or library feature 17 lacks.
 
-The mod compiles against one NeoForge build but declares a wide runtime range, because a consuming
+The mod compiles against one Forge build but declares a wide runtime range, because a consuming
 project may sit a few builds either side of it. It touches a handful of long-lived client methods,
 all of them named in this README where the choice was not obvious.

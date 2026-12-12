@@ -1,7 +1,7 @@
 package dev.testbridge.internal;
 
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
 
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -27,9 +27,12 @@ public final class BridgeTicks
     }
 
     @SubscribeEvent
-    public static void onClientTick(ClientTickEvent.Post event)
+    public static void onClientTick(TickEvent.ClientTickEvent event)
     {
-        TICKS.incrementAndGet();
+        // Forge 1.20.1 has one tick event with a phase where 1.21.1 has two event classes. END is
+        // the one that fires after the tick, so a tick is counted once it has happened.
+        if (event.phase == TickEvent.Phase.END)
+            TICKS.incrementAndGet();
     }
 
     /**

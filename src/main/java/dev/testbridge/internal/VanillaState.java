@@ -1,7 +1,7 @@
 package dev.testbridge.internal;
 
-import net.neoforged.fml.ModList;
-import net.neoforged.neoforge.registries.NeoForgeRegistries;
+import net.minecraftforge.fml.ModList;
+import net.minecraftforge.registries.ForgeRegistries;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -131,10 +131,11 @@ public final class VanillaState
                 fluid.put("inWater", player.isInWater());
                 fluid.put("underWater", player.isUnderWater());
                 fluid.put("swimming", player.isSwimming());
-                // NeoForge's fluid types rather than the deprecated vanilla fluid tags, which also
+                // Forge's fluid types rather than the deprecated vanilla fluid tags, which also
                 // means a mod's own fluid shows up here by name instead of as "not water".
-                fluid.putString("eyeIn", NeoForgeRegistries.FLUID_TYPES.getKey(player.getEyeInFluidType()));
-                fluid.putString("deepestAround", NeoForgeRegistries.FLUID_TYPES.getKey(player.getMaxHeightFluidType()));
+                // FLUID_TYPES is a Supplier here because Forge 1.20.1 builds that registry late.
+                fluid.putString("eyeIn", ForgeRegistries.FLUID_TYPES.get().getKey(player.getEyeInFluidType()));
+                fluid.putString("deepestAround", ForgeRegistries.FLUID_TYPES.get().getKey(player.getMaxHeightFluidType()));
                 fluid.put("eyeHeight", player.getEyeY() - player.getY());
             });
             if (level == null)

@@ -1,13 +1,14 @@
 package dev.testbridge;
 
-import net.neoforged.api.distmarker.Dist;
-import net.neoforged.bus.api.IEventBus;
-import net.neoforged.fml.ModContainer;
-import net.neoforged.fml.common.Mod;
-import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
-import net.neoforged.fml.loading.FMLLoader;
-import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.event.GameShuttingDownEvent;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.event.GameShuttingDownEvent;
+import net.minecraftforge.eventbus.api.IEventBus;
+import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent;
+import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
+import net.minecraftforge.fml.loading.FMLEnvironment;
+import net.minecraftforge.fml.loading.FMLLoader;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -30,7 +31,10 @@ import dev.testbridge.internal.DemoStateSource;
  * <p>
  * Three gates, in order:
  * <ol>
- * <li>{@code dist = Dist.CLIENT}, so the class is never constructed on a dedicated server.</li>
+ * <li>{@link Dist#CLIENT}, so nothing is registered on a dedicated server. On 1.21.1 the
+ * {@code @Mod} annotation carries a {@code dist} attribute that stops the class being constructed
+ * at all; Forge 1.20.1 has no such attribute, so the check is spelled out here. It is the same
+ * gate, in the only place this version offers.</li>
  * <li>{@link FMLLoader#isProduction()}, so a jar that reached a real installation by accident opens
  * no socket. There is no property that overrides this.</li>
  * <li>{@code testbridge.port}, so even in development only a run that asks for the bridge gets it.
@@ -38,7 +42,7 @@ import dev.testbridge.internal.DemoStateSource;
  * exactly one driven run.</li>
  * </ol>
  */
-@Mod(value = TestBridge.MOD_ID, dist = Dist.CLIENT)
+@Mod(TestBridge.MOD_ID)
 public final class TestBridgeMod
 {
     private static final Logger LOGGER = LoggerFactory.getLogger("testbridge");
@@ -47,9 +51,12 @@ public final class TestBridgeMod
 
     private final String version;
 
-    public TestBridgeMod(IEventBus modBus, ModContainer container)
+    public TestBridgeMod(FMLJavaModLoadingContext context)
     {
-        version = container.getModInfo().getVersion().toString();
+        version = context.getContainer().getModInfo().getVersion().toString();
+
+        if (FMLEnvironment.dist != Dist.CLIENT)
+            return;
 
         if (FMLLoader.isProduction())
         {
@@ -74,10 +81,12 @@ public final class TestBridgeMod
             return;
         }
 
-        modBus.addListener(FMLClientSetupEvent.class, event -> event.enqueueWork(() -> start(port.get())));
-        NeoForge.EVENT_BUS.register(BridgeTicks.class);
-        NeoForge.EVENT_BUS.register(ClientTickQueue.class);
-        NeoForge.EVENT_BUS.addListener(GameShuttingDownEvent.class, event -> stop());
+        IEventBus modBus = context.getModEventBus();
+        int chosenPort = port.get();
+        modBus.addListener((FMLClientSetupEvent event) -> event.enqueueWork(() -> start(chosenPort)));
+        MinecraftForge.EVENT_BUS.register(BridgeTicks.class);
+        MinecraftForge.EVENT_BUS.register(ClientTickQueue.class);
+        MinecraftForge.EVENT_BUS.addListener((GameShuttingDownEvent event) -> stop());
         // A crash or a kill leaves no shutdown event, and a socket still bound to a dead JVM makes
         // the next run fail for a reason nobody connects to this one.
         Runtime.getRuntime().addShutdownHook(new Thread(TestBridgeMod::stop, "testbridge-shutdown"));

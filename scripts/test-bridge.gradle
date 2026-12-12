@@ -1,4 +1,4 @@
-// Test Bridge integration for a consuming NeoForge project.
+// Test Bridge integration for a consuming Forge 1.20.1 project.
 //
 // Copy this file into the consuming project's scripts/ folder, add
 //     apply from: 'scripts/test-bridge.gradle'
@@ -17,9 +17,16 @@
 //    this project — not the normal client, not a server — can pick it up by accident.
 //  - Only this run sets testbridge.port, which is the bridge's on switch. Without it the mod loads
 //    and does nothing.
+//
+// No remapping configuration, unlike every other external mod a 1.20.1 project consumes: the
+// bridge is published from its own build in named mappings, because it is only ever loaded into a
+// development run. Its public API mentions no Minecraft type either, so there is nothing in it for
+// a remapper to do.
 
 String testBridgeVersion = test_bridge_version
-String testBridgeCoordinate = "dev.testbridge:testbridge:${testBridgeVersion}"
+// The artifact id carries the Minecraft version: the bridge's 1.21.1 branch publishes `testbridge`
+// into the same local repository, and a 1.20.1 run must not pick that one up.
+String testBridgeCoordinate = "dev.testbridge:testbridge-1.20.1:${testBridgeVersion}"
 // The bridge is published with `./gradlew install` (publishToMavenLocal) in the bridge project.
 // Not named mavenLocal: that would shadow Gradle's own mavenLocal() repository method.
 String mavenLocalPath = new File(System.getProperty('user.home'), '.m2/repository').absolutePath
@@ -41,12 +48,12 @@ dependencies {
 
 File bridgeRunDirectory = file('run/bridge')
 
-neoForge.runs.create('clientBridge') {
+legacyForge.runs.create('clientBridge') {
     client()
     programArguments.addAll('--username', 'Player1')
 }
 
-neoForge.runs.named('clientBridge') { run ->
+legacyForge.runs.named('clientBridge') { run ->
     // Its own game directory, so a driven run cannot disturb the world and options a developer
     // keeps in the normal client's run folder.
     run.gameDirectory = bridgeRunDirectory

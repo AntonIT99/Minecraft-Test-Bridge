@@ -1,6 +1,13 @@
 pluginManagement {
     repositories {
         gradlePluginPortal()
+        maven {
+            name = 'MinecraftForge'
+            url = 'https://maven.minecraftforge.net/'
+        }
+        maven {
+            url = 'https://maven.parchmentmc.org'
+        }
     }
     plugins {
         id 'com.diffplug.spotless' version version_spotless

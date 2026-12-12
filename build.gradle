@@ -2,7 +2,7 @@ plugins {
     id 'java-library'
     id 'maven-publish'
     id 'idea'
-    id 'net.neoforged.moddev' version '2.0.143'
+    id 'net.neoforged.moddev.legacyforge' version '2.0.143'
     id 'com.diffplug.spotless'
 }
 
@@ -10,12 +10,14 @@ version = mod_version
 group = mod_group_id
 
 base {
-    // The published artifact id. Consuming projects load the jar straight out of the local Maven
-    // repository with --fml.mavenRoots, so this name is part of the integration contract.
-    archivesName = mod_id
+    // The published artifact id. It carries the Minecraft version because the 1.21.1 branch
+    // publishes `testbridge` from the same group into the same local Maven repository. Consuming
+    // projects load the jar straight out of that repository with --fml.mavenRoots, so this name is
+    // part of the integration contract.
+    archivesName = "$mod_id-$minecraft_version"
 }
 
-java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+java.toolchain.languageVersion = JavaLanguageVersion.of(17)
 
 // The API is published for other projects to compile against, so javadoc and sources are part of
 // the deliverable, not an afterthought.
@@ -33,7 +35,7 @@ spotless {
         target 'src/*/java/**/*.java'
         toggleOffOn()
         importOrder(
-            'com|io|net.neoforged|org',
+            'com|io|net.minecraftforge|org',
             'net.minecraft',
             'javax|java',
             '',
@@ -56,8 +58,16 @@ spotless {
 String bridgePort = providers.gradleProperty('bridgePort').getOrElse('9876')
 File bridgeRunDirectory = file('run/bridge')
 
-neoForge {
-    version = neo_version
+legacyForge {
+    enable {
+        forgeVersion = "${minecraft_version}-${forge_version}"
+        // The one deliberate difference from a content mod's build. A Forge production jar carries
+        // SRG names, but the bridge is only ever loaded into a development run, where Minecraft is
+        // in named mappings: a reobfuscated jar would be unloadable in the one place this mod is
+        // used. Publishing the named jar is also what lets a consuming project load it with
+        // --fml.mavenRoots without a remapping configuration of its own.
+        obfuscateJar = false
+    }
 
     parchment {
         mappingsVersion = parchment_mappings_version
@@ -96,7 +106,7 @@ neoForge {
 
 // Unit tests cover the JSON writer and the registry, which are deliberately free of Minecraft
 // types; the modding classpath is added anyway so a future test may touch client code.
-neoForge.addModdingDependenciesTo(sourceSets.test)
+legacyForge.addModdingDependenciesTo(sourceSets.test)
 
 dependencies {
     compileOnly "org.jetbrains:annotations:$version_jetbrains_annotations"
@@ -110,8 +120,8 @@ tasks.withType(ProcessResources).configureEach {
     var replaceProperties = [
             minecraft_version      : minecraft_version,
             minecraft_version_range: minecraft_version_range,
-            neo_version            : neo_version,
-            neo_version_range      : neo_version_range,
+            forge_version          : forge_version,
+            forge_version_range    : forge_version_range,
             loader_version_range   : loader_version_range,
             mod_id                 : mod_id,
             mod_name               : mod_name,
@@ -122,7 +132,7 @@ tasks.withType(ProcessResources).configureEach {
             mod_description        : mod_description,
     ]
     inputs.properties replaceProperties
-    filesMatching(['META-INF/neoforge.mods.toml']) {
+    filesMatching(['META-INF/mods.toml']) {
         expand replaceProperties
     }
 }
@@ -158,9 +168,9 @@ publishing {
     publications {
         bridge(MavenPublication) {
             from components.java
-            artifactId = mod_id
+            artifactId = "$mod_id-$minecraft_version"
             pom {
-                name = mod_display_name
+                name = "$mod_display_name for Minecraft $minecraft_version"
                 description = mod_description
             }
         }
@@ -185,7 +195,7 @@ idea {
     }
 }
 
-// Deprecation details on demand, as in the consuming projects: NeoForge replaces vanilla methods
+// Deprecation details on demand, as in the consuming projects: Forge replaces vanilla methods
 // often enough that a silent note is worth turning into a named member.
 if (project.hasProperty('deprecation'))
 {
