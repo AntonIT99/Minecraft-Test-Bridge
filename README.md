@@ -248,6 +248,14 @@ it was killed. Vanilla reaches the same code from a screen's button handler, whi
 same place vanilla does. Tick events stop firing while a world loads, so a request queued behind
 one waits for it — which is why only world operations use that path.
 
+**Do not rebuild while a driven client is running.** A development client reads your
+mod's classes out of the build output directory for its whole session, so a second Gradle
+build that recompiles meanwhile deletes and rewrites files the running JVM has not loaded
+yet. The failure looks like a class the project plainly contains going missing mid-run —
+a `NoClassDefFoundError` from somewhere unrelated to what you changed — and it is neither
+a bug in the mod nor in the bridge. It cost an afternoon's confusion once; quit the client
+with `POST /quit` before compiling, which is one of the things that endpoint is for.
+
 **Timeouts.** A client-thread call gives up after 10 seconds by default
 (`-Dtestbridge.timeoutMillis`); world loading gets 180. A timeout answers 504 rather than hanging.
 
