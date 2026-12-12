@@ -1,0 +1,100 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "dev.testbridge",
+    "module": "testbridge-1.20.1",
+    "version": "0.1.0",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "9.7.0"
+    }
+  },
+  "variants": [
+    {
+      "name": "apiElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.version": 17,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-api"
+      },
+      "files": [
+        {
+          "name": "testbridge-1.20.1-0.1.0.jar",
+          "url": "testbridge-1.20.1-0.1.0.jar",
+          "size": 48566,
+          "sha512": "f215c17e5dc87015e112c1ed4fb0b0676d6e1cd89ad1a246b80a345face215f9ee570b93bddf6f66b31f90fded58771c643efb807c68a2cd62ceccfcdb3d5a2c",
+          "sha256": "941e08fcc0c411ff74cb8d922c0f86df4c282dfb9838dc0510b396d4da58f0ed",
+          "sha1": "28dc2564b80ac28b3c0ac8e9925f1b94780e488a",
+          "md5": "c1567db8a7b7eaeeb54c0bb136bfc5cc"
+        }
+      ]
+    },
+    {
+      "name": "runtimeElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.version": 17,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "testbridge-1.20.1-0.1.0.jar",
+          "url": "testbridge-1.20.1-0.1.0.jar",
+          "size": 48566,
+          "sha512": "f215c17e5dc87015e112c1ed4fb0b0676d6e1cd89ad1a246b80a345face215f9ee570b93bddf6f66b31f90fded58771c643efb807c68a2cd62ceccfcdb3d5a2c",
+          "sha256": "941e08fcc0c411ff74cb8d922c0f86df4c282dfb9838dc0510b396d4da58f0ed",
+          "sha1": "28dc2564b80ac28b3c0ac8e9925f1b94780e488a",
+          "md5": "c1567db8a7b7eaeeb54c0bb136bfc5cc"
+        }
+      ]
+    },
+    {
+      "name": "sourcesElements",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "testbridge-1.20.1-0.1.0-sources.jar",
+          "url": "testbridge-1.20.1-0.1.0-sources.jar",
+          "size": 30537,
+          "sha512": "4f29d16a5ef2308937a4329c1a45d3df16a75cb4fe20fa096609a5c7f5cfd479d712750d5227bddc986e3a29b0fc6fbd9c98e2efe75a438bd446a66484858d7e",
+          "sha256": "d5bfda715847d7efeaba3e3c74e41a8aa3236be6c0dfbffb35099bec130d14c2",
+          "sha1": "c3d05a7a117debadc4689b735a9ce1088c76c31e",
+          "md5": "3774abb5747aa20cfe583d146d729ad0"
+        }
+      ]
+    },
+    {
+      "name": "javadocElements",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "javadoc",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "testbridge-1.20.1-0.1.0-javadoc.jar",
+          "url": "testbridge-1.20.1-0.1.0-javadoc.jar",
+          "size": 149339,
+          "sha512": "693f83ab6e04ac87e53dfdec1df54afac6d898960642786d2576691431991481212c978f476a4aa0b7dc4252204d3901bf24e58cf47f391b66354aa92588efc1",
+          "sha256": "e187785da989b976cf22de1e05a21224ae61139f8017187cc10c3020a6fec77c",
+          "sha1": "ee868a7967acfe621bcdf7fc95b5841c301ad070",
+          "md5": "f0232654dc04b203fdfe80652b9161a6"
+        }
+      ]
+    }
+  ]
+}
