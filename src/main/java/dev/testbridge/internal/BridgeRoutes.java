@@ -70,6 +70,7 @@ public final class BridgeRoutes
         routes.put("/command", BridgeRoutes::command);
         routes.put("/screenshot", BridgeRoutes::screenshot);
         routes.put("/action", BridgeRoutes::action);
+        routes.put("/input", BridgeInput::handle);
         routes.put("/wait", BridgeRoutes::awaitTicks);
         routes.put("/world", BridgeRoutes::world);
         routes.put("/leave", BridgeRoutes::leave);
