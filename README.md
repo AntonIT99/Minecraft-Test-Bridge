@@ -192,6 +192,7 @@ distinguishes a bad request (400), a wrong state such as no world loaded (409) a
 | `/command` | POST | Runs a chat command. `?command=time+set+noon`, or the command as the request body. A leading `/` is optional. |
 | `/screenshot` | POST | Writes a PNG into the run's `screenshots` folder and answers with its absolute path, size and pixel dimensions. `?name=` sets the file name. |
 | `/action` | POST | Runs an action a consuming mod registered. `?name=...`, plus whatever parameters that action reads. |
+| `/input` | POST | `?action=use_block` uses the targeted block with the main hand. `?action=click&screen=...&x=...&y=...` clicks a container in GUI coordinates. Use the `client.screen` class from `/state` and divide screenshot coordinates by `client.window.guiScale`. The optional `button` defaults to 0 (left). A block use may open a menu asynchronously. |
 | `/wait` | POST | Waits for client ticks: `?ticks=40`. This is how a script waits for a world to settle before a screenshot, instead of sleeping and hoping. |
 | `/world` | POST | Creates or opens a single-player world and enters it. `?preset=flat&gamemode=creative&difficulty=peaceful&seed=1&cheats=true&recreate=true`. `preset` takes any registered world preset, a mod's own included. |
 | `/leave` | POST | Leaves the world back to the title screen. |

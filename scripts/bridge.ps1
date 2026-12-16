@@ -21,7 +21,7 @@ works here without a change to this script. For `command`, a bare argument is th
 [CmdletBinding()]
 param(
     [Parameter(Mandatory, Position = 0)]
-    [ValidateSet('health', 'state', 'sources', 'command', 'screenshot', 'action', 'wait', 'world', 'leave', 'quit')]
+    [ValidateSet('health', 'state', 'sources', 'command', 'screenshot', 'action', 'input', 'wait', 'world', 'leave', 'quit')]
     [string] $Endpoint,
 
     [Parameter(Position = 1, ValueFromRemainingArguments)]

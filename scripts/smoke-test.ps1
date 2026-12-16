@@ -85,7 +85,7 @@ Write-Host ("  PASS  client ready - bridge {0}, endpoints: {1}" -f $health.versi
 
 Test-Step 'POST /world creates a flat world' {
     $result = Invoke-Bridge -Path 'world' -Method POST -Query @{
-        preset = 'flat'; gamemode = 'creative'; difficulty = 'peaceful'; recreate = 'true'; seed = '1'
+        name = 'testbridge-smoke'; preset = 'flat'; gamemode = 'creative'; difficulty = 'peaceful'; recreate = 'true'; seed = '1'
     }
     if (-not $result.ok) { throw 'not ok' }
     "outcome=$($result.outcome)"
@@ -154,6 +154,25 @@ Test-Step 'an unknown endpoint is a 404, not a prefix match' {
         if ($_.Exception.Response.StatusCode.value__ -ne 404) { throw "status was $($_.Exception.Response.StatusCode.value__)" }
     }
     'refused'
+}
+
+Test-Step 'POST /input opens a container and clicks its GUI' {
+    foreach ($command in @('fill -1 99 -1 1 99 3 minecraft:stone', 'setblock 0 100 2 minecraft:chest', 'tp @s 0.5 100 0.5 0 28')) {
+        Invoke-Bridge -Path 'command' -Method POST -Query @{ command = $command } | Out-Null
+    }
+    Invoke-Bridge -Path 'wait' -Method POST -Query @{ ticks = '20' } | Out-Null
+    $use = Invoke-Bridge -Path 'input' -Method POST -Query @{ action = 'use_block' }
+    if (-not $use.handled -or $use.block[2] -ne 2) { throw 'the chest did not receive the interaction' }
+    Invoke-Bridge -Path 'wait' -Method POST -Query @{ ticks = '10' } | Out-Null
+    $client = (Invoke-Bridge -Path 'state').client
+    if ($client.screen -notlike '*.ContainerScreen') { throw "the client opened $($client.screen) instead of a chest" }
+    $width = [Math]::Ceiling($client.window.width / $client.window.guiScale)
+    $height = [Math]::Ceiling($client.window.height / $client.window.guiScale)
+    $x = [Math]::Floor(($width - 176) / 2) + 16
+    $y = [Math]::Floor(($height - 168) / 2) + 26
+    $clicked = Invoke-Bridge -Path 'input' -Method POST -Query @{ action = 'click'; screen = $client.screen; x = $x; y = $y }
+    if (-not $clicked.handled) { throw 'the chest screen did not handle the click' }
+    'used the chest and clicked its first slot'
 }
 
 if (-not $KeepClient)
