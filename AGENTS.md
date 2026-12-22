@@ -3,8 +3,8 @@
 ## What this project is
 
 A client-side development mod that lets a script or an agent drive a running development client
-over HTTP. One repository carries it for two Minecraft versions: **NeoForge 1.21.1** on `master`
-and **Forge 1.20.1** on `1.20.1-forge`. Shared by several mod projects of the same author:
+over HTTP. One Gradle build on one branch carries it for two Minecraft versions, **NeoForge 1.21.1**
+and **Forge 1.20.1**. Shared by several mod projects of the same author:
 `Minecraft-Subnautica-Project/Subnautica-Mod`, `Flans-Mod-Ultimate-2.0-1.21.1` and
 `Minecraft-Star-Wars-Project` on 1.21.1, `Flans-Mod-Ultimate-2.0` on 1.20.1.
 
@@ -12,39 +12,35 @@ Read `README.md` first. It carries the reasoning this file does not repeat.
 
 ## Two versions, one tool
 
-| Branch | Worktree | Loader | Java | Artifact | Consumers |
-| --- | --- | --- | --- | --- | --- |
-| `master` | `Minecraft-Test-Bridge` | NeoForge 1.21.1 | 21 | `dev.testbridge:testbridge` | `Subnautica-Mod`, `Flans-Mod-Ultimate-2.0-1.21.1`, `Minecraft-Star-Wars-Project` |
-| `1.20.1-forge` | `Minecraft-Test-Bridge-1.20.1` | Forge 1.20.1, ModDevGradle `legacyforge` | 17 | `dev.testbridge:testbridge-1.20.1` | `Flans-Mod-Ultimate-2.0` |
+| Module | Loader | Java | Artifact | Consumers |
+| --- | --- | --- | --- | --- |
+| `neoforge-1.21.1` | NeoForge 1.21.1 | 21 | `dev.testbridge:testbridge` | `Subnautica-Mod`, `Flans-Mod-Ultimate-2.0-1.21.1`, `Minecraft-Star-Wars-Project` |
+| `forge-1.20.1` | Forge 1.20.1, ModDevGradle `legacyforge` | 17 | `dev.testbridge:testbridge-1.20.1` | `Flans-Mod-Ultimate-2.0` |
 
-**When any mod or project needs a feature in this bridge, first decide whether it is meaningful on
-both versions — and when it is, implement it on both.** The goal is one tool, equally capable on
-1.20.1 and 1.21.1: the same endpoints, the same public API, the same JSON shapes, so a driving
+**A feature belongs in `common/`, and so on both versions.** The goal is one tool, equally capable
+on 1.20.1 and 1.21.1: the same endpoints, the same public API, the same JSON shapes, so a driving
 script or a consuming mod's hook class does not care which version it is pointed at.
 
-- Most features are meaningful on both: an endpoint, a state field, an action, a script, a
-  document. Do both, in the same sitting, with the same commit subject on each branch.
-- Some are not, because they rest on a game system only one version has. Then implement it where it
-  belongs and say in the commit message why the other version does not get it.
-- A feature that is meaningful on both but harder on one is still owed on both. If a port truly
-  cannot work, the endpoint or field still exists there and answers with a clear error, so a script
-  gets a 4xx with a reason instead of a 404 it has to interpret.
-- The two branches never merge into each other: the loader-facing code differs. Port by hand.
-  `src/main/java/dev/testbridge/api`, `internal/JsonWriter`, `internal/BridgeServer`,
-  `internal/BridgeSettings`, `internal/HttpSupport`, `internal/BridgeException`, `src/test` and
-  `scripts/bridge.ps1` / `scripts/smoke-test.ps1` are identical on both branches and can be copied
-  verbatim; everything else needs reading. `docs/version-parity.md` lists what differs and why.
+- `common/` is compiled into both modules and must not import anything from a loader
+  (`net.neoforged`, `net.minecraftforge`) or call a Minecraft method that only one version has.
+- When the two versions spell something differently, add a method to **both** `GameVersion` classes
+  and call that from `common/`. Keep those methods small: what differs, not the logic around it.
+- Some features rest on a game system only one version has. Then the endpoint or field still exists
+  on the other and answers with a clear error, so a script gets a 4xx with a reason instead of a 404
+  it has to interpret. Say in the commit message why.
+- `docs/version-parity.md` lists what differs and why. Keep it current: it is part of the change.
 
 ## Non-negotiables
 
 1. **The API in `dev.testbridge.api` is the product.** Four mods compile against it. Adding to it
    is cheap; changing or removing anything in it is not. It must stay free of Minecraft types, so
    consuming mods can unit-test against it. It is also the contract that keeps the two versions
-   interchangeable, so a change here is a change on both branches.
+   interchangeable.
 2. **The bridge knows nothing about any consuming mod.** No mod id, no feature, no special case
    belongs in this repository. If Subnautica needs something, it needs a state source or an action
    of its own, through the public API.
-3. **The three gates stay.** Client dist, `FMLLoader.isProduction()`, and the `testbridge.port`
+3. **The three gates stay.** Client dist (`FMLEnvironment.dist` on 1.20.1, whose `@Mod` has no `dist`
+   attribute), `FMLLoader.isProduction()`, and the `testbridge.port`
    property. No property may override the production check. Loopback stays spelled out as IPv4.
 4. **Anything touching game state runs on the client thread**, through `ClientThread` — or, for
    world operations only, through `ClientTickQueue`. The README says why those are two different
@@ -55,6 +51,10 @@ script or a consuming mod's hook class does not care which version it is pointed
    loopback, the world-loading deadlock, the asynchronous screenshot write. Keep that habit, and
    keep the comment with the code it explains.
 7. **Both versions, or a reason.** See *Two versions, one tool* above.
+8. **The 1.20.1 jar stays in named mappings.** `obfuscateJar = false` is deliberate and
+   `docs/version-parity.md` says why: a reobfuscated jar cannot load in a development run, which is
+   the only place this mod is ever loaded.
+9. **The artifact ids stay.** Consuming projects name `testbridge` and `testbridge-1.20.1`.
 
 ## Before you finish a change
 
@@ -66,7 +66,8 @@ script or a consuming mod's hook class does not care which version it is pointed
 ./gradlew spotlessApply
 ```
 
-Then prove it still drives a client, which `build` cannot:
+Then prove it still drives a client on both versions, which `build` cannot. This starts two clients,
+1.21.1 on port 9876 and 1.20.1 on 9877:
 
 ```powershell
 ./gradlew runClientBridge
@@ -74,6 +75,10 @@ Then prove it still drives a client, which `build` cannot:
 
 ```powershell
 ./scripts/smoke-test.ps1
+```
+
+```powershell
+./scripts/smoke-test.ps1 -Port 9877
 ```
 
 If the change touches the API or `scripts/test-bridge.gradle`, also check the cross-project path,
@@ -84,7 +89,11 @@ which is the one that breaks silently:
 ```
 
 ```powershell
-./gradlew -p examples/consumer runClientBridge
+./gradlew -p examples/consumer-1.21.1 runClientBridge
+```
+
+```powershell
+./gradlew -p examples/consumer-1.20.1 runClientBridge
 ```
 
 A change to the API, to `scripts/test-bridge.gradle` or to anything a consuming project compiles
@@ -92,19 +101,17 @@ against reaches those projects' CI only once it is published: the `Publish` work
 repository's `maven` branch, and "Publishing" in `README.md` has the steps. It is manual, and
 starting it, pushing to that branch or bumping `mod_version` needs the user's word.
 
-And unless the change is genuinely 1.21.1-only, do the same in the other worktree before you call
-it done:
-
-```powershell
-cd ../Minecraft-Test-Bridge-1.20.1
-```
+`Flans-Mod-Ultimate-2.0` and `Flans-Mod-Ultimate-2.0-1.21.1` carry verbatim copies of
+`scripts/test-bridge.gradle`, so a change to it is copied there. `Subnautica-Mod` has a variant of
+its own.
 
 ## Conventions
 
-- Java 21 on `master`, Java 17 on `1.20.1-forge` — so a new feature must not reach for a language
-  or library feature 17 lacks unless it genuinely needs it.
+- `common/` is Java 17, which the 1.20.1 module's compiler enforces. Only `neoforge-1.21.1` may use
+  21.
 - Allman braces, as the Spotless Eclipse config enforces.
 - Mod id and package root: `testbridge` / `dev.testbridge`, on both versions.
-- Versions live in `gradle.properties` only.
+- Versions live in `gradle.properties` only: the root one for what both share, the module's for the
+  rest.
 - Comments explain **why**. A comment that restates the code is noise.
 - English in code and documentation.

@@ -1,8 +1,19 @@
 pluginManagement {
     repositories {
         gradlePluginPortal()
+        // The two below are for the Forge 1.20.1 half: ModDevGradle's legacyforge plugin.
+        maven {
+            name = 'MinecraftForge'
+            url = 'https://maven.minecraftforge.net/'
+        }
+        maven {
+            url = 'https://maven.parchmentmc.org'
+        }
     }
     plugins {
+        // One artifact carries both plugins, so they share a version by construction.
+        id 'net.neoforged.moddev' version version_moddev
+        id 'net.neoforged.moddev.legacyforge' version version_moddev
         id 'com.diffplug.spotless' version version_spotless
     }
 }
@@ -12,3 +23,7 @@ plugins {
 }
 
 rootProject.name = 'testbridge'
+
+// `common` is deliberately not a project: see gradle/version-module.gradle.
+include 'neoforge-1.21.1'
+include 'forge-1.20.1'

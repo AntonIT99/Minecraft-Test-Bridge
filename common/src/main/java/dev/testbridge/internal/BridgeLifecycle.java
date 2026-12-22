@@ -1,13 +1,5 @@
-package dev.testbridge;
+package dev.testbridge.internal;
 
-import net.neoforged.api.distmarker.Dist;
-import net.neoforged.bus.api.IEventBus;
-import net.neoforged.fml.ModContainer;
-import net.neoforged.fml.common.Mod;
-import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
-import net.neoforged.fml.loading.FMLLoader;
-import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.event.GameShuttingDownEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -16,45 +8,31 @@ import net.minecraft.client.Minecraft;
 import java.io.IOException;
 import java.util.Optional;
 
-import dev.testbridge.api.TestBridge;
-import dev.testbridge.internal.BridgeRoutes;
-import dev.testbridge.internal.BridgeServer;
-import dev.testbridge.internal.BridgeSettings;
-import dev.testbridge.internal.BridgeTicks;
-import dev.testbridge.internal.ClientTickQueue;
-import dev.testbridge.internal.DemoStateSource;
-
 /**
- * The mod entry point, and the only place that decides whether the bridge runs at all.
- *
- * <p>
- * Three gates, in order:
- * <ol>
- * <li>{@code dist = Dist.CLIENT}, so the class is never constructed on a dedicated server.</li>
- * <li>{@link FMLLoader#isProduction()}, so a jar that reached a real installation by accident opens
- * no socket. There is no property that overrides this.</li>
- * <li>{@code testbridge.port}, so even in development only a run that asks for the bridge gets it.
- * This is why a consuming project can leave the bridge in its development classpath and still have
- * exactly one driven run.</li>
- * </ol>
+ * Decides whether the bridge runs, starts it and stops it. The entry point of each Minecraft
+ * version only supplies what its loader spells differently: the client-side check, the production
+ * check and the events.
  */
-@Mod(value = TestBridge.MOD_ID, dist = Dist.CLIENT)
-public final class TestBridgeMod
+public final class BridgeLifecycle
 {
     private static final Logger LOGGER = LoggerFactory.getLogger("testbridge");
 
     private static BridgeServer server;
 
-    private final String version;
+    private BridgeLifecycle()
+    {}
 
-    public TestBridgeMod(IEventBus modBus, ModContainer container)
+    /**
+     * The gates that are the same on every loader.
+     *
+     * @return the port to serve on, or empty when the bridge stays off, which has then been logged
+     */
+    public static Optional<Integer> requestedPort(boolean production)
     {
-        version = container.getModInfo().getVersion().toString();
-
-        if (FMLLoader.isProduction())
+        if (production)
         {
             LOGGER.warn("Test Bridge is a development tool and stays off in a production environment. " + "Remove it from the mods folder.");
-            return;
+            return Optional.empty();
         }
 
         Optional<Integer> port;
@@ -65,30 +43,25 @@ public final class TestBridgeMod
         catch (IllegalStateException failure)
         {
             LOGGER.error("Test Bridge stays off: {}", failure.getMessage());
-            return;
+            return Optional.empty();
         }
 
         if (port.isEmpty())
-        {
             LOGGER.info("Test Bridge is loaded but idle; set -D{}=<port> on a run to drive it", BridgeSettings.PORT);
-            return;
-        }
-
-        modBus.addListener(FMLClientSetupEvent.class, event -> event.enqueueWork(() -> start(port.get())));
-        NeoForge.EVENT_BUS.register(BridgeTicks.class);
-        NeoForge.EVENT_BUS.register(ClientTickQueue.class);
-        NeoForge.EVENT_BUS.addListener(GameShuttingDownEvent.class, event -> stop());
-        // A crash or a kill leaves no shutdown event, and a socket still bound to a dead JVM makes
-        // the next run fail for a reason nobody connects to this one.
-        Runtime.getRuntime().addShutdownHook(new Thread(TestBridgeMod::stop, "testbridge-shutdown"));
+        return port;
     }
 
-    private void start(int port)
+    /** Called on the client thread, once the client is far enough along to have its options. */
+    public static void start(int port, String version)
     {
         applyPauseOnLostFocus();
 
         if (BridgeSettings.demoSource())
             DemoStateSource.register();
+
+        // A crash or a kill leaves no shutdown event, and a socket still bound to a dead JVM makes
+        // the next run fail for a reason nobody connects to this one.
+        Runtime.getRuntime().addShutdownHook(new Thread(BridgeLifecycle::stop, "testbridge-shutdown"));
 
         try
         {
@@ -103,6 +76,24 @@ public final class TestBridgeMod
     }
 
     /**
+     * To be called at the end of every client tick, from inside {@code Minecraft.tick()}:
+     * {@link ClientTickQueue} depends on being there.
+     */
+    public static void endClientTick()
+    {
+        BridgeTicks.increment();
+        ClientTickQueue.drain();
+    }
+
+    public static synchronized void stop()
+    {
+        if (server == null)
+            return;
+        server.stop();
+        server = null;
+    }
+
+    /**
      * Turns pause-on-lost-focus off for driven runs.
      *
      * <p>
@@ -112,7 +103,7 @@ public final class TestBridgeMod
      * reads exactly like a broken mod. Driven runs therefore turn the setting off rather than
      * leaving it as a step someone has to remember.
      */
-    private void applyPauseOnLostFocus()
+    private static void applyPauseOnLostFocus()
     {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft == null || minecraft.options == null)
@@ -129,13 +120,5 @@ public final class TestBridgeMod
         // rewriting a developer's options.txt.
         minecraft.options.pauseOnLostFocus = false;
         LOGGER.info("Test Bridge turned pauseOnLostFocus off, so a driven world keeps running " + "while the window is in the background (-D{} keeps it on)", BridgeSettings.KEEP_PAUSE);
-    }
-
-    private static synchronized void stop()
-    {
-        if (server == null)
-            return;
-        server.stop();
-        server = null;
     }
 }

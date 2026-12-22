@@ -1,0 +1,29 @@
+modLoader="javafml"
+loaderVersion="${loader_version_range}"
+license="${mod_license}"
+
+[[mods]]
+modId="${mod_id}"
+version="${mod_version}"
+displayName="${mod_display_name}"
+authors="${mod_authors}"
+description='''${mod_description}'''
+# A development tool, not a content mod: it adds nothing to the game and never needs to match
+# between client and server, so a mismatch must not stop anyone joining a world.
+displayTest="IGNORE_ALL_VERSION"
+
+[[dependencies.${mod_id}]]
+    modId="forge"
+    mandatory=true
+    # Deliberately wide: the bridge touches a handful of long-lived client methods, so a consuming
+    # project a few Forge builds either side of the one it was compiled against still works.
+    versionRange="${forge_version_range}"
+    ordering="AFTER"
+    side="CLIENT"
+
+[[dependencies.${mod_id}]]
+    modId="minecraft"
+    mandatory=true
+    versionRange="${minecraft_version_range}"
+    ordering="AFTER"
+    side="CLIENT"

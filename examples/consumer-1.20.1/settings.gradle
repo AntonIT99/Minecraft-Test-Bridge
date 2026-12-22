@@ -1,0 +1,17 @@
+pluginManagement {
+    repositories {
+        gradlePluginPortal()
+        maven {
+            name = 'MinecraftForge'
+            url = 'https://maven.minecraftforge.net/'
+        }
+    }
+}
+
+plugins {
+    id 'org.gradle.toolchains.foojay-resolver-convention' version '1.0.0'
+}
+
+// A separate build, not a subproject of the bridge: it has to look to Gradle exactly like one of
+// the real consuming mods, which are separate repositories.
+rootProject.name = 'bridge-example-consumer-1.20.1'

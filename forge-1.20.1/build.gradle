@@ -1,0 +1,25 @@
+plugins {
+    id 'net.neoforged.moddev.legacyforge'
+}
+
+legacyForge {
+    enable {
+        forgeVersion = "${minecraft_version}-${forge_version}"
+        // The one deliberate difference from a content mod's build. A Forge production jar carries
+        // SRG names, but the bridge is only ever loaded into a development run, where Minecraft is
+        // in named mappings: a reobfuscated jar would be unloadable in the one place this mod is
+        // used. Publishing the named jar is also what lets a consuming project load it with
+        // --fml.mavenRoots without a remapping configuration of its own.
+        obfuscateJar = false
+    }
+}
+
+ext {
+    modMetadataFile = 'META-INF/mods.toml'
+    loaderProperties = [
+            forge_version      : forge_version,
+            forge_version_range: forge_version_range,
+    ]
+}
+
+apply from: rootProject.file('gradle/version-module.gradle')

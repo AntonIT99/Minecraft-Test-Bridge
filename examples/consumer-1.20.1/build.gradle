@@ -1,0 +1,47 @@
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev.legacyforge' version '2.0.143'
+}
+
+version = mod_version
+group = 'com.example.consumer'
+
+base {
+    archivesName = mod_id
+}
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(17)
+
+String mainModId = mod_id
+
+legacyForge {
+    version = "${minecraft_version}-${forge_version}"
+
+    runs {
+        // The ordinary client. The bridge is not in it: that is the point of the arrangement.
+        client {
+            client()
+            programArguments.addAll('--username', 'Player1')
+        }
+    }
+
+    mods.maybeCreate(mainModId).sourceSet(sourceSets.main)
+}
+
+tasks.withType(ProcessResources).configureEach {
+    var replaceProperties = [
+            minecraft_version_range: minecraft_version_range,
+            forge_version_range    : forge_version_range,
+            loader_version_range   : loader_version_range,
+            mod_id                 : mod_id,
+            mod_version            : mod_version,
+    ]
+    inputs.properties replaceProperties
+    filesMatching(['META-INF/mods.toml']) {
+        expand replaceProperties
+    }
+}
+
+// This is the whole integration: one line, plus test_bridge_version in gradle.properties.
+// The file is the one a real consuming project copies into its own scripts/ folder.
+apply from: '../../scripts/test-bridge.gradle'

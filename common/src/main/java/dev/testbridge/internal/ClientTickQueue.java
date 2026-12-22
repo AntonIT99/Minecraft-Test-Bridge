@@ -1,8 +1,5 @@
 package dev.testbridge.internal;
 
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.neoforge.client.event.ClientTickEvent;
-
 import net.minecraft.client.Minecraft;
 
 import java.util.Queue;
@@ -39,8 +36,8 @@ public final class ClientTickQueue
     private ClientTickQueue()
     {}
 
-    @SubscribeEvent
-    public static void onClientTick(ClientTickEvent.Post event)
+    /** Called at the end of a tick, by {@link BridgeLifecycle#endClientTick()}. */
+    static void drain()
     {
         Runnable task;
         while ((task = PENDING.poll()) != null)

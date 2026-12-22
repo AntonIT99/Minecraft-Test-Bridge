@@ -1,0 +1,191 @@
+// Everything the Minecraft versions' builds have in common. A version module applies its
+// ModDevGradle plugin, says which loader it builds against, sets `modMetadataFile` and
+// `loaderProperties`, and applies this last.
+//
+// The shared code in common/ is compiled INTO each version module rather than being a project of
+// its own. Part of it uses Minecraft classes, so there is no one classpath it could be compiled
+// against once; and a consuming project loads the bridge as a single jar with --fml.mavenRoots, so
+// a second artifact would have to be nested or laid out beside it. It also means the 1.20.1 module
+// compiles all of common/ with Java 17, which is what enforces that limit.
+
+apply plugin: 'java-library'
+apply plugin: 'maven-publish'
+apply plugin: 'idea'
+
+// The same extension under two names: the legacyforge plugin calls it legacyForge.
+def loader = extensions.findByName('neoForge') ?: extensions.getByName('legacyForge')
+
+version = mod_version
+group = mod_group_id
+
+base {
+    // Consuming projects load the jar straight out of a Maven layout with --fml.mavenRoots, so this
+    // name is part of the integration contract.
+    archivesName = artifact_id
+}
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(java_version as int)
+    // The API is published for other projects to compile against, so javadoc and sources are part
+    // of the deliverable, not an afterthought.
+    withSourcesJar()
+    withJavadocJar()
+}
+
+sourceSets {
+    main.java.srcDir rootProject.file('common/src/main/java')
+    test.java.srcDir rootProject.file('common/src/test/java')
+}
+
+// Typed locals for the run blocks, where project properties do not resolve against RunModel.
+String bridgePort = providers.gradleProperty('bridgePort').getOrElse(default_bridge_port)
+File bridgeRunDirectory = file('run/bridge')
+
+loader.parchment {
+    mappingsVersion = parchment_mappings_version
+    minecraftVersion = parchment_minecraft_version
+}
+
+loader.runs {
+    configureEach {
+        logLevel = org.slf4j.event.Level.INFO
+        systemProperty 'terminal.ansi', 'true'
+    }
+
+    // A plain client, with the bridge loaded but asleep: no port property, no HTTP server.
+    // It exists to prove that the mod is inert unless a run asks for it.
+    client {
+        client()
+        programArguments.addAll('--username', 'Player1')
+    }
+
+    // The driven client. This is the only run that opens a socket, and the only one that may
+    // be steered from outside the game.
+    clientBridge {
+        client()
+        gameDirectory = bridgeRunDirectory
+        programArguments.addAll('--username', 'Player1')
+        programArguments.addAll('--width', '1280', '--height', '800')
+        systemProperty 'testbridge.port', bridgePort
+        // Registers the built-in demo state source, so the extension API can be exercised
+        // without a consuming mod present.
+        systemProperty 'testbridge.demoSource', 'true'
+    }
+}
+
+loader.mods.maybeCreate(mod_id).sourceSet(sourceSets.main)
+
+// Unit tests cover the JSON writer and the registry, which are deliberately free of Minecraft
+// types; the modding classpath is added anyway so a future test may touch client code.
+loader.addModdingDependenciesTo(sourceSets.test)
+
+dependencies {
+    compileOnly "org.jetbrains:annotations:$version_jetbrains_annotations"
+
+    testImplementation platform("org.junit:junit-bom:$version_junit")
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.withType(ProcessResources).configureEach {
+    var replaceProperties = [
+            minecraft_version      : minecraft_version,
+            minecraft_version_range: minecraft_version_range,
+            loader_version_range   : loader_version_range,
+            mod_id                 : mod_id,
+            mod_name               : mod_name,
+            mod_display_name       : mod_display_name,
+            mod_license            : mod_license,
+            mod_version            : mod_version,
+            mod_authors            : mod_authors,
+            mod_description        : mod_description,
+    ] + loaderProperties
+    inputs.properties replaceProperties
+    filesMatching([modMetadataFile]) {
+        expand replaceProperties
+    }
+}
+
+tasks.named('jar', Jar) {
+    manifest {
+        attributes([
+                'Implementation-Title'  : mod_name,
+                'Implementation-Version': mod_version,
+                // FML reads this to decide what the jar is. Declaring it keeps the jar loadable
+                // from a mods folder as well as from a Maven root.
+                'FMLModType'            : 'MOD',
+        ])
+    }
+}
+
+tasks.withType(Javadoc).configureEach {
+    options.addStringOption('Xdoclint:none', '-quiet')
+    options.encoding = 'UTF-8'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
+
+tasks.named('test', Test) {
+    useJUnitPlatform()
+    testLogging {
+        events 'failed'
+    }
+}
+
+// Distribution: mavenLocal while iterating on the bridge itself, plus the static Maven repository
+// that this repository's `maven` branch serves through GitHub Pages, so a consuming project's CI
+// resolves the bridge without a local install. The README explains the choice; in short, a
+// consuming project adds one repository and one compileOnly dependency, and points a single
+// development run at the same jar with --fml.mavenRoots, so the bridge never reaches that
+// project's own artifact.
+publishing {
+    publications {
+        bridge(MavenPublication) {
+            from components.java
+            artifactId = artifact_id
+            pom {
+                name = "$mod_display_name for Minecraft $minecraft_version"
+                description = mod_description
+            }
+        }
+    }
+    repositories {
+        mavenLocal()
+        // Checkout of the `maven` branch, used only when given with -PbridgeMavenRepoDir=<dir> or
+        // BRIDGE_MAVEN_REPO_DIR. The Publish workflow passes it; a local build never does, so
+        // `install` still publishes to mavenLocal alone.
+        String bridgeMavenRepoDir = findProperty('bridgeMavenRepoDir')?.toString() ?: System.getenv('BRIDGE_MAVEN_REPO_DIR')
+        if (bridgeMavenRepoDir) {
+            maven {
+                name = 'bridgePages'
+                url = rootProject.file(bridgeMavenRepoDir).toURI()
+            }
+        }
+    }
+}
+
+// `install` is the verb other build tools use for this; keep it as an alias so the README command
+// reads the same whichever tool the developer is used to.
+tasks.register('install') {
+    group = 'publishing'
+    description = 'Alias for publishToMavenLocal.'
+    dependsOn 'publishToMavenLocal'
+}
+
+idea {
+    module {
+        downloadSources = true
+        downloadJavadoc = true
+    }
+}
+
+// Deprecation details on demand, as in the consuming projects: the loaders replace vanilla methods
+// often enough that a silent note is worth turning into a named member.
+if (project.hasProperty('deprecation'))
+{
+    tasks.withType(JavaCompile).configureEach {
+        options.compilerArgs << '-Xlint:deprecation'
+    }
+}

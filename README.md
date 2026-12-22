@@ -1,38 +1,35 @@
 # Test Bridge
 
-A client-side NeoForge **1.21.1** development mod that lets a script or an agent drive a running
-development client: run commands, load a world, take screenshots, read game and mod state, quit.
+A client-side development mod for NeoForge **1.21.1** and Forge **1.20.1** that lets a script or an
+agent drive a running development client: run commands, load a world, take screenshots, read game
+and mod state, quit.
 
 It is a tool, not content. It adds nothing to the game, it refuses to start outside a development
 environment, and a run that does not explicitly ask for it gets a mod that does nothing at all.
 
 ## Two Minecraft versions
 
-One repository, two branches, each with its own worktree:
+One branch, one Gradle build, one module per Minecraft version:
 
-| Branch | Worktree | Loader | Java | Published as |
+| Module | Loader | Java | Published as | `runClientBridge` port |
 | --- | --- | --- | --- | --- |
-| `master` | `Minecraft-Test-Bridge` | NeoForge 1.21.1 | 21 | `dev.testbridge:testbridge` |
-| `1.20.1-forge` | `Minecraft-Test-Bridge-1.20.1` | Forge 1.20.1 | 17 | `dev.testbridge:testbridge-1.20.1` |
+| `neoforge-1.21.1` | NeoForge 1.21.1 | 21 | `dev.testbridge:testbridge` | 9876 |
+| `forge-1.20.1` | Forge 1.20.1 | 17 | `dev.testbridge:testbridge-1.20.1` | 9877 |
 
-They are the same tool: the same endpoints, the same `dev.testbridge.api`, the same JSON shapes,
-the same `scripts/bridge.ps1` and `scripts/smoke-test.ps1`. A driving script does not need to know
-which one it is talking to, and a consuming mod's hook class compiles unchanged against either. So
-a feature asked for by one project is implemented on both versions unless the version it was asked
-for is the only one where it means anything — see `docs/version-parity.md` for what differs, and
-`AGENTS.md` for the rule.
-
-The branches never merge into each other, because the loader-facing code differs. Changes are
-ported by hand.
+They are the same tool: the same endpoints, the same `dev.testbridge.api`, the same JSON shapes.
+Nearly all of it is one set of sources in `common/`, compiled into both. A driving script does not
+need to know which version it is talking to, and a consuming mod's hook class compiles unchanged
+against either. See `docs/version-parity.md` for the little that differs, and `AGENTS.md` for the
+rule that keeps it little.
 
 ## Why it exists
 
 Mod changes that are visible — water, fog, a HUD, a model — could not be checked without a person
 sitting in front of the client. The existing option, a third-party development mod driven over
-HTTP, was measured and found wanting on 1.21.1: its command path reflects a method that no longer
-exists on `LocalPlayer`, and synthetic typing and key presses do not reach the game. NeoForge ships
-nothing client-side for this; the ready-made alternatives are either for Fabric or are headless
-bots with no rendering at all.
+HTTP, was measured and found wanting: its command path reflects a method that exists on
+`LocalPlayer` on neither 1.20.1 nor 1.21.1, and synthetic typing and key presses do not reach the
+game. Neither loader ships anything client-side for this; the ready-made alternatives are either
+for Fabric or are headless bots with no rendering at all.
 
 So this exists, as its own project rather than buried in one mod, because several mods need it:
 `Subnautica-Mod` first, then `Flans-Mod-Ultimate-2.0-1.21.1` and `Minecraft-Star-Wars-Project` on
@@ -50,22 +47,36 @@ the fog start and end the water renderer actually applied this frame — and a c
 ```
 
 ```powershell
-./gradlew runClientBridge
+./gradlew :neoforge-1.21.1:runClientBridge
 ```
 
 ```powershell
 ./scripts/smoke-test.ps1
 ```
 
-`install` publishes the mod to the local Maven repository, which consuming projects consult before
+For 1.20.1, the same with the other module and its port:
+
+```powershell
+./gradlew :forge-1.20.1:runClientBridge
+```
+
+```powershell
+./scripts/smoke-test.ps1 -Port 9877
+```
+
+A task named without a module runs in both, so a bare `./gradlew runClientBridge` starts two
+clients. That works, and is the quick way to check a change on both, because the modules listen on
+different ports. Do not combine it with `-PbridgePort`, which would give both the same one.
+
+`install` publishes both versions of the mod to the local Maven repository, which consuming projects consult before
 the published copy — that is how an unreleased change reaches them. See "Publishing" for the
 released route.
-`runClientBridge` starts a client with the bridge listening on 127.0.0.1:9876. The smoke test
+`runClientBridge` starts a client with the bridge listening on 127.0.0.1. The smoke test
 drives that client end to end and asserts every step: it creates a flat world, runs a command and
 proves the world changed, writes a screenshot, reads a state source and calls an action registered
 through the public API, then quits the client.
 
-Drive it by hand with the same wrapper the smoke test uses:
+Drive it by hand with the wrapper script, which takes `-Port` too:
 
 ```powershell
 ./scripts/bridge.ps1 world preset=flat gamemode=creative recreate=true
@@ -87,10 +98,12 @@ Or with any HTTP client at all; `curl` needs nothing special.
 
 ## Using it from another mod
 
-Three steps, and the example under `examples/consumer` is a working copy of all of them.
+Three steps, and `examples/consumer-1.21.1` and `examples/consumer-1.20.1` are working copies of all of
+them.
 
 **1.** Copy [scripts/test-bridge.gradle](scripts/test-bridge.gradle) into the consuming project's
-`scripts/` folder and apply it at the end of its `build.gradle`:
+`scripts/` folder and apply it at the end of its `build.gradle`. The file is the same for both
+Minecraft versions; it picks the artifact by the ModDevGradle plugin the project applies:
 
 ```groovy
 apply from: 'scripts/test-bridge.gradle'
@@ -149,7 +162,7 @@ would load a bridge class before the check, which is the one thing the check is 
 | Option | Why not |
 | --- | --- |
 | **A static Maven repository, with mavenLocal first** | Chosen. The `maven` branch of this repository is served by GitHub Pages, so a consuming project resolves the bridge with one repository and one `compileOnly` line — a fresh clone and a CI runner included, which a local install alone cannot serve. `./gradlew install` here still wins locally, so iterating on the bridge needs no publish. |
-| Composite build (`includeBuild`) | Would pull a second NeoForge ModDev build into every consuming project's configuration, slowing every build for a tool used in one run. It also ties the two checkouts together on disk. |
+| Composite build (`includeBuild`) | Would pull a second ModDevGradle build into every consuming project's configuration, slowing every build for a tool used in one run. It also ties the two checkouts together on disk. |
 | Hash-checked jar download | The pattern this project's `minecraft-mcp.gradle` uses for a *third-party* mod, and right for one: a pinned release with a known hash. Wrong here, because this is the user's own code under active change — every edit would mean a release and a new hash in three projects. |
 | A checked-in jar | Would put a binary of this project into three repositories, each needing a manual refresh on every API change. |
 
@@ -158,8 +171,7 @@ would load a bridge class before the check, which is the one thing the check is 
 The bridge is published to the static Maven repository that this repository's `maven` branch serves
 through GitHub Pages at <https://antonit99.github.io/Minecraft-Test-Bridge/>. The `Publish`
 workflow ([.github/workflows/publish.yml](.github/workflows/publish.yml)) runs only when started by
-hand, on the branch whose Minecraft version should be published. Never start it without the user
-asking.
+hand, on `master`, and publishes both Minecraft versions. Never start it without the user asking.
 
 One-time setup, done by the user:
 
@@ -167,15 +179,16 @@ One-time setup, done by the user:
    `.nojekyll`, and enable GitHub Pages for `maven`, root folder.
 2. Nothing else: the workflow pushes with the repository's own `GITHUB_TOKEN`.
 
-Each release, per branch:
+Each release:
 
 1. Decide whether `mod_version` in `gradle.properties` needs a bump. Overwriting a published
    version works, but consuming builds cache a resolved version, so a bump is the honest way to
    hand out a changed API — and the consuming projects then bump `test_bridge_version` with it.
+   Both Minecraft versions share the number, so equal versions mean an equal API.
 2. Make sure `./gradlew build` passes.
-3. Run `Publish` on the branch, from the Actions tab.
+3. Run `Publish` on `master`, from the Actions tab.
 
-Both branches publish into the same repository under different artifact ids, so neither overwrites
+The two versions go into the same repository under different artifact ids, so neither overwrites
 the other.
 
 ## HTTP endpoints
@@ -236,7 +249,9 @@ main source, so two consuming mods in one run cannot collide.
 
 The bridge can run commands as the player, so the question is who can reach it.
 
-- **Dist.CLIENT**, so the class is never constructed on a dedicated server.
+- **Client side only.** On 1.21.1 `@Mod(dist = Dist.CLIENT)` keeps the class from being constructed
+  on a dedicated server. Forge 1.20.1's `@Mod` has no such attribute, so there the constructor
+  checks `FMLEnvironment.dist` and registers nothing. Same gate, the only place that loader offers.
 - **`FMLLoader.isProduction()`**, and there is no property that overrides it: a jar that reached a
   real installation by accident opens no socket and says so in the log.
 - **`testbridge.port` must be set.** No property, no server. This is what keeps the bridge inert in
@@ -290,19 +305,25 @@ write before answering, so a 200 means the PNG is on disk, not that one was requ
 
 | Path | What is there |
 | --- | --- |
-| `src/main/java/dev/testbridge/api` | The public API. The part that matters, and the part to keep stable. |
-| `src/main/java/dev/testbridge/internal` | The HTTP server, the JSON writer, the client-thread plumbing, the vanilla half of the state. |
-| `src/test/java` | Unit tests for the JSON writer and the registry, which need no game. |
+| `common/src/main/java/dev/testbridge/api` | The public API. The part that matters, and the part to keep stable. |
+| `common/src/main/java/dev/testbridge/internal` | The HTTP server, the JSON writer, the client-thread plumbing, the vanilla half of the state. |
+| `common/src/test/java` | Unit tests for the JSON writer and the registry, which need no game. Both modules run them. |
+| `neoforge-1.21.1`, `forge-1.20.1` | One module per Minecraft version: the entry point, `GameVersion`, the mod metadata, the version numbers. |
+| `gradle/version-module.gradle` | The build both modules share, and why `common` is not a project of its own. |
 | `scripts/bridge.ps1` | A thin wrapper around the endpoints. |
 | `scripts/smoke-test.ps1` | The end-to-end check. |
-| `scripts/test-bridge.gradle` | The drop-in for consuming projects. |
-| `examples/consumer` | A separate Gradle build that uses the drop-in, as a real consuming project would. |
-| `docs/version-parity.md` | What differs between the 1.21.1 and the 1.20.1 branch, and why. |
+| `scripts/test-bridge.gradle` | The drop-in for consuming projects, on either version. |
+| `examples/consumer-*` | Separate Gradle builds that use the drop-in, as a real consuming project would, one per version. |
+| `docs/version-parity.md` | What differs between 1.21.1 and 1.20.1, and why. |
 
-Run the example consumer, which registers a state source and an action of its own:
+Run an example consumer, which registers a state source and an action of its own:
 
 ```powershell
-./gradlew -p examples/consumer runClientBridge
+./gradlew -p examples/consumer-1.21.1 runClientBridge
+```
+
+```powershell
+./gradlew -p examples/consumer-1.20.1 runClientBridge
 ```
 
 ## Development
@@ -315,10 +336,13 @@ Run the example consumer, which registers a state source and an action of its ow
 ./gradlew spotlessApply
 ```
 
-Java 21 here, Allman braces, as the Spotless Eclipse config enforces. Comments say **why**, not
-what. The 1.20.1 branch is on Java 17, so a new feature that reaches for a language or library
-feature 17 lacks makes itself harder to port for no gain.
+Allman braces, as the Spotless Eclipse config enforces. Comments say **why**, not what. Everything
+in `common/` has to compile with Java 17, because the 1.20.1 module compiles it with that; `build`
+fails otherwise.
 
-The mod compiles against one NeoForge build but declares a wide runtime range, because a consuming
-project may sit a few builds either side of it. It touches a handful of long-lived client methods,
-all of them named in this README where the choice was not obvious.
+Each module compiles against one loader build but declares a wide runtime range, because a consuming
+project may sit a few builds either side of it. The mod touches a handful of long-lived client
+methods, all of them named in this README where the choice was not obvious.
+
+An IDE that insists on a source folder belonging to one module will show `common/` under only one of
+the two. That affects navigation there, not the Gradle build.

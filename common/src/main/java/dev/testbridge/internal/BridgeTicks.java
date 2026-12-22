@@ -1,8 +1,5 @@
 package dev.testbridge.internal;
 
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.neoforge.client.event.ClientTickEvent;
-
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -26,8 +23,8 @@ public final class BridgeTicks
         return TICKS.get();
     }
 
-    @SubscribeEvent
-    public static void onClientTick(ClientTickEvent.Post event)
+    /** Called once a tick has happened, by {@link BridgeLifecycle#endClientTick()}. */
+    static void increment()
     {
         TICKS.incrementAndGet();
     }

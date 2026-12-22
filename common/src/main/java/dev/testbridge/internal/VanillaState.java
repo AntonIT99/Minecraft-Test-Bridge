@@ -1,8 +1,5 @@
 package dev.testbridge.internal;
 
-import net.neoforged.fml.ModList;
-import net.neoforged.neoforge.registries.NeoForgeRegistries;
-
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
@@ -131,10 +128,10 @@ public final class VanillaState
                 fluid.put("inWater", player.isInWater());
                 fluid.put("underWater", player.isUnderWater());
                 fluid.put("swimming", player.isSwimming());
-                // NeoForge's fluid types rather than the deprecated vanilla fluid tags, which also
+                // The loader's fluid types rather than the deprecated vanilla fluid tags, which also
                 // means a mod's own fluid shows up here by name instead of as "not water".
-                fluid.putString("eyeIn", NeoForgeRegistries.FLUID_TYPES.getKey(player.getEyeInFluidType()));
-                fluid.putString("deepestAround", NeoForgeRegistries.FLUID_TYPES.getKey(player.getMaxHeightFluidType()));
+                fluid.putString("eyeIn", GameVersion.eyeFluid(player));
+                fluid.putString("deepestAround", GameVersion.deepestFluid(player));
                 fluid.put("eyeHeight", player.getEyeY() - player.getY());
             });
             if (level == null)
@@ -154,10 +151,10 @@ public final class VanillaState
 
     private static void writeMods(StateBuilder state)
     {
-        state.array("mods", mods -> ModList.get().getMods().forEach(mod -> mods.object(entry ->
+        state.array("mods", mods -> GameVersion.forEachMod((id, version) -> mods.object(entry ->
         {
-            entry.put("id", mod.getModId());
-            entry.putString("version", mod.getVersion());
+            entry.put("id", id);
+            entry.putString("version", version);
         })));
     }
 

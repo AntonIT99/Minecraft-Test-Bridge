@@ -5,7 +5,8 @@ Checks a running, bridged development client end to end.
 .DESCRIPTION
 Start the client first, in another terminal:
 
-    ./gradlew runClientBridge
+    ./gradlew :neoforge-1.21.1:runClientBridge     (port 9876)
+    ./gradlew :forge-1.20.1:runClientBridge        (port 9877, so pass -Port 9877)
 
 then run this. It waits for the client, creates a flat world, runs a command, proves the command
 took effect by comparing a number before and after, writes a screenshot, reads a state source and

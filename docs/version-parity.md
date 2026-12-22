@@ -1,37 +1,25 @@
 # Version parity
 
-The bridge exists for two Minecraft versions, from one repository:
+One build carries the bridge for two Minecraft versions:
 
-| Branch | Worktree | Loader | Java | Published as |
-| --- | --- | --- | --- | --- |
-| `master` | `Minecraft-Test-Bridge` | NeoForge 1.21.1 | 21 | `dev.testbridge:testbridge` |
-| `1.20.1-forge` | `Minecraft-Test-Bridge-1.20.1` | Forge 1.20.1 | 17 | `dev.testbridge:testbridge-1.20.1` |
+| Module | Loader | Java | Published as |
+| --- | --- | --- | --- |
+| `neoforge-1.21.1` | NeoForge 1.21.1 | 21 | `dev.testbridge:testbridge` |
+| `forge-1.20.1` | Forge 1.20.1 | 17 | `dev.testbridge:testbridge-1.20.1` |
 
-This file is the map a port follows. It is identical on both branches, and it is part of the change
-whenever the answer to "does this exist on both versions?" changes.
+This file says what differs between them and why. It is part of the change whenever the answer to
+"does this exist on both versions?" changes.
 
 ## What is the same
 
-**Everything a caller can see.** The same ten endpoints, the same query parameters, the same JSON
-shapes, the same status codes. `GET /health` on either version lists the same endpoint set. A
-driving script written against one works against the other with no change but the port it knocks
-on, which is why `scripts/bridge.ps1` and `scripts/smoke-test.ps1` are byte-for-byte identical on
-the two branches and both pass on both.
+**Everything in `common/`**, which is nearly everything: the public API, the server, the endpoints,
+the vanilla state, the tests. It is one set of files compiled into each module, so it cannot drift.
+That covers everything a caller can see (endpoints, query parameters, JSON shapes, status codes) and
+everything a consuming mod compiles against, `dev.testbridge.api`.
 
-**Everything a consuming mod compiles against.** `dev.testbridge.api` is identical: same package,
-same types, same signatures, no Minecraft types. A mod's hook class moves between the two versions
-unchanged. The mod id is `testbridge` on both, so the presence check
-`ModList.get().isLoaded("testbridge")` is the same line in a 1.20.1 and a 1.21.1 consumer.
-
-**Everything that is pure Java.** These files are identical on both branches and can be copied
-verbatim when a change touches them:
-
-- `src/main/java/dev/testbridge/api/` — all six types
-- `src/main/java/dev/testbridge/internal/` — `BridgeException`, `BridgeServer`, `BridgeSettings`,
-  `ClientThread`, `DemoStateSource`, `HttpSupport`, `JsonWriter`
-- `src/test/java/` — both tests
-- `scripts/bridge.ps1`, `scripts/smoke-test.ps1`
-- `config/spotless/eclipse-java-formatter.xml`, `.editorconfig`
+The mod id is `testbridge` on both, so the presence check `ModList.get().isLoaded("testbridge")` is
+the same line in a 1.20.1 and a 1.21.1 consumer. `scripts/` serves both as well, the consuming
+projects' `test-bridge.gradle` included.
 
 **No endpoint, field or action exists on one version only.** There is nothing to list here, and
 that is the point of the rule in `AGENTS.md`.
@@ -51,6 +39,7 @@ that is the point of the rule in `AGENTS.md`.
 | Version mismatch | `[[mods.displayTest]]` table | `displayTest` field in `[[mods]]` |
 | `pack.mcmeta` | `pack_format` 34 | `pack_format` 15 |
 | Artifact id | `testbridge` | `testbridge-1.20.1` |
+| Default `runClientBridge` port | 9876 | 9877 |
 
 Two of those deserve more than a table row.
 
@@ -61,41 +50,43 @@ the one place this mod is used. It is also what lets a consuming project load th
 `--fml.mavenRoots` without a remapping configuration, which is otherwise needed for every external
 mod a 1.20.1 project consumes. 1.21.1 has no such step at all.
 
-**The artifact id carries the Minecraft version.** Both branches publish to the same local Maven
-repository under the same group, so one of the two has to be distinguishable. `testbridge` stayed
-with 1.21.1 because three projects already name it; `testbridge-1.20.1` is the 1.20.1 artifact, and
-`scripts/test-bridge.gradle` on this branch names it.
+**The artifact id carries the Minecraft version.** Both modules publish to the same repositories
+under the same group, so one of the two has to be distinguishable. `testbridge` stayed with 1.21.1
+because three projects already named it. `scripts/test-bridge.gradle` picks the right one by the
+ModDevGradle extension it finds in the consuming project.
+
+The rest of the build is shared, in `gradle/version-module.gradle`.
 
 ### The loader-facing code
 
-Four files in `src/main` differ, plus `ExampleConsumerMod` in the example consumer:
+Each module has two classes of its own, and `ExampleConsumerMod` differs in the example consumers.
 
-**`TestBridgeMod`** — `net.minecraftforge.*` in place of `net.neoforged.*`;
-`MinecraftForge.EVENT_BUS` for `NeoForge.EVENT_BUS`; the constructor takes
-`FMLJavaModLoadingContext` rather than `(IEventBus, ModContainer)`; `addListener` needs a typed
-lambda parameter because Forge's event bus has no `(Class, Consumer)` overload. The one difference
-that is not mechanical: Forge 1.20.1's `@Mod` has no `dist` attribute, so the client-only gate that
-the annotation carries on 1.21.1 is an explicit `FMLEnvironment.dist != Dist.CLIENT` check at the
-top of the constructor. `FMLLoader.isProduction()` exists on both and is spelled the same.
+**`TestBridgeMod`**, the entry point: the loader's packages and event bus. Its constructor takes
+`(IEventBus, ModContainer)` on 1.21.1 and `FMLJavaModLoadingContext` on 1.20.1. Two differences are
+not mechanical:
 
-**`BridgeTicks`, `ClientTickQueue`** — Forge 1.20.1 has one `TickEvent.ClientTickEvent` with a
-`phase` field where 1.21.1 has `ClientTickEvent.Post`. Both handlers check
-`event.phase == TickEvent.Phase.END`, which is the same moment in the tick.
+- Forge 1.20.1's `@Mod` has no `dist` attribute, so the client-only gate that the annotation carries
+  on 1.21.1 is an explicit `FMLEnvironment.dist != Dist.CLIENT` check at the top of the constructor.
+- Forge 1.20.1 has one `TickEvent.ClientTickEvent` with a `phase` field where 1.21.1 has
+  `ClientTickEvent.Post`. The handler checks for `Phase.END`, which is the same moment in the tick.
 
-**`VanillaState`** — `ForgeRegistries.FLUID_TYPES.get().getKey(...)` for
-`NeoForgeRegistries.FLUID_TYPES.getKey(...)`. The `.get()` is there because Forge 1.20.1 builds
-that registry late and exposes it as a `Supplier`.
+What the entry points have in common is in `BridgeLifecycle`.
 
-**`BridgeRoutes`** — three vanilla signatures moved between the versions:
+**`GameVersion`**, the calls `common/` needs that the versions spell differently:
 
 | Does | 1.21.1 | 1.20.1 |
 | --- | --- | --- |
 | Open an existing world | `createWorldOpenFlows().openWorld(name, onFail)` | `createWorldOpenFlows().loadLevel(lastScreen, name)` |
 | Create a world | `createFreshLevel(name, settings, options, dimensions, screen)` | same without the trailing screen |
 | Leave a world | `minecraft.disconnect()` | `minecraft.clearLevel(new GenericDirtMessageScreen(...))`, then the title screen |
+| Name a fluid type | `NeoForgeRegistries.FLUID_TYPES.getKey(...)` | `ForgeRegistries.FLUID_TYPES.get().getKey(...)` |
+| List the mods | `net.neoforged.fml.ModList` | `net.minecraftforge.fml.ModList` |
 
 `Minecraft.disconnect()` does not exist on 1.20.1; `clearLevel` is what it calls underneath, and
 the dirt screen is the one the pause menu hands it, so the integrated server has somewhere to
 render while it finishes saving. Both versions run `/world` and `/leave` through `ClientTickQueue`
 for the reason the README gives — on 1.20.1 `clearLevel` drives its own tick loop too, so the
 measurement that put world operations on that path holds there as well.
+
+The `.get()` on 1.20.1's `FLUID_TYPES` is there because Forge builds that registry late and exposes
+it as a `Supplier`.

@@ -131,7 +131,7 @@ public final class BridgeRoutes
      *
      * <p>
      * It goes through {@code player.connection.sendCommand(String)}. There is no command method on
-     * {@code LocalPlayer} in 1.21.1, and typing into the chat screen from outside the game does not
+     * {@code LocalPlayer} in 1.20.1 or 1.21.1, and typing into the chat screen from outside the game does not
      * work — both were measured before this project existed, which is half the reason it exists.
      */
     private static void command(HttpExchange exchange) throws IOException
@@ -335,15 +335,13 @@ public final class BridgeRoutes
             }
             if (exists)
             {
-                minecraft.createWorldOpenFlows().openWorld(name, () ->
-                {
-                });
+                GameVersion.openWorld(minecraft, name);
                 return "opened";
             }
             LevelSettings settings = new LevelSettings(name, gameType, false, difficulty, cheats, new GameRules(), WorldDataConfiguration.DEFAULT);
             WorldOptions options = new WorldOptions(seed, structures, bonusChest);
-            minecraft.createWorldOpenFlows().createFreshLevel(name, settings, options, registries -> registries.registryOrThrow(Registries.WORLD_PRESET).getHolder(preset)
-                .orElseThrow(() -> new BridgeException(400, "No world preset " + presetId)).value().createWorldDimensions(), null);
+            GameVersion.createWorld(minecraft, name, settings, options, registries -> registries.registryOrThrow(Registries.WORLD_PRESET).getHolder(preset)
+                .orElseThrow(() -> new BridgeException(400, "No world preset " + presetId)).value().createWorldDimensions());
             return "created";
         }, WORLD_TIMEOUT_MILLIS);
 
@@ -365,8 +363,7 @@ public final class BridgeRoutes
             Minecraft minecraft = Minecraft.getInstance();
             if (minecraft.level == null)
                 throw new BridgeException(409, "No world is loaded");
-            minecraft.level.disconnect();
-            minecraft.disconnect();
+            GameVersion.leaveWorld(minecraft);
         }, WORLD_TIMEOUT_MILLIS);
         HttpSupport.respond(exchange, 200, JsonWriter.document(state -> state.put("ok", true)));
     }
@@ -394,8 +391,7 @@ public final class BridgeRoutes
                 // actually reaches disk; stop() alone just ends the loop.
                 if (save && minecraft.level != null)
                 {
-                    minecraft.level.disconnect();
-                    minecraft.disconnect();
+                    GameVersion.leaveWorld(minecraft);
                 }
                 minecraft.stop();
             });

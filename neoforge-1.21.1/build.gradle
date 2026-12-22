@@ -1,0 +1,17 @@
+plugins {
+    id 'net.neoforged.moddev'
+}
+
+neoForge {
+    version = neo_version
+}
+
+ext {
+    modMetadataFile = 'META-INF/neoforge.mods.toml'
+    loaderProperties = [
+            neo_version      : neo_version,
+            neo_version_range: neo_version_range,
+    ]
+}
+
+apply from: rootProject.file('gradle/version-module.gradle')

@@ -27,7 +27,7 @@ public final class ClientThread
      * <p>
      * The task is queued and runs between two frames. The client drains its task queue even while
      * a single-player game is paused, so an unfocused window slows a call down but does not hang
-     * it — see {@code BridgeOptions} for why the bridge still turns the pause off.
+     * it — see {@link BridgeLifecycle} for why the bridge still turns the pause off.
      *
      * @throws BridgeException
      *             when the task throws, or does not finish in time
