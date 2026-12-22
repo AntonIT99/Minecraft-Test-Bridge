@@ -4,6 +4,7 @@ import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.registries.NeoForgeRegistries;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Player;
@@ -44,6 +45,9 @@ final class GameVersion
     {
         minecraft.level.disconnect();
         minecraft.disconnect();
+        // disconnect() leaves its progress screen up. Measured: the client stayed on it after /leave
+        // until a world was opened again, where the caller was promised the title screen.
+        minecraft.setScreen(new TitleScreen());
     }
 
     static ResourceLocation eyeFluid(Player player)

@@ -78,7 +78,7 @@ What the entry points have in common is in `BridgeLifecycle`.
 | --- | --- | --- |
 | Open an existing world | `createWorldOpenFlows().openWorld(name, onFail)` | `createWorldOpenFlows().loadLevel(lastScreen, name)` |
 | Create a world | `createFreshLevel(name, settings, options, dimensions, screen)` | same without the trailing screen |
-| Leave a world | `minecraft.disconnect()` | `minecraft.clearLevel(new GenericDirtMessageScreen(...))`, then the title screen |
+| Leave a world, then show the title screen | `minecraft.disconnect()` | `minecraft.clearLevel(new GenericDirtMessageScreen(...))` |
 | Name a fluid type | `NeoForgeRegistries.FLUID_TYPES.getKey(...)` | `ForgeRegistries.FLUID_TYPES.get().getKey(...)` |
 | List the mods | `net.neoforged.fml.ModList` | `net.minecraftforge.fml.ModList` |
 

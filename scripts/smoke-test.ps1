@@ -57,7 +57,9 @@ function Test-Step
     catch
     {
         $script:failures++
-        Write-Host ("  FAIL  {0} - {1}" -f $Name, $_.Exception.Message) -ForegroundColor Red
+        # The bridge says why it refused in the body; the exception only knows the status code.
+        $reason = if ($_.ErrorDetails.Message) { $_.ErrorDetails.Message } else { $_.Exception.Message }
+        Write-Host ("  FAIL  {0} - {1}" -f $Name, $reason) -ForegroundColor Red
     }
 }
 
@@ -174,6 +176,23 @@ Test-Step 'POST /input opens a container and clicks its GUI' {
     $clicked = Invoke-Bridge -Path 'input' -Method POST -Query @{ action = 'click'; screen = $client.screen; x = $x; y = $y }
     if (-not $clicked.handled) { throw 'the chest screen did not handle the click' }
     'used the chest and clicked its first slot'
+}
+
+Test-Step 'POST /leave goes back to the title screen' {
+    Invoke-Bridge -Path 'leave' -Method POST | Out-Null
+    Invoke-Bridge -Path 'wait' -Method POST -Query @{ ticks = '10' } | Out-Null
+    $state = Invoke-Bridge -Path 'state'
+    if ($state.world) { throw 'the world is still loaded' }
+    if ($state.client.screen -notlike '*.TitleScreen') { throw "the client shows $($state.client.screen)" }
+    'no world, title screen'
+}
+
+Test-Step 'POST /world opens an existing world' {
+    $result = Invoke-Bridge -Path 'world' -Method POST -Query @{ name = 'testbridge-smoke' }
+    if ($result.outcome -ne 'opened') { throw "outcome was $($result.outcome)" }
+    Invoke-Bridge -Path 'wait' -Method POST -Query @{ ticks = '20' } | Out-Null
+    if (-not (Invoke-Bridge -Path 'state').world) { throw 'no world in state' }
+    'outcome=opened'
 }
 
 if (-not $KeepClient)
