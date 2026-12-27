@@ -6,8 +6,6 @@ import com.sun.net.httpserver.HttpHandler;
 import net.minecraft.SharedConstants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
-import net.minecraft.client.multiplayer.ClientPacketListener;
-import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
@@ -103,14 +101,7 @@ public final class BridgeRoutes
         return server != null && server.isReady() ? server : null;
     }
 
-    /**
-     * Runs a chat command.
-     *
-     * <p>
-     * It goes through {@code player.connection.sendCommand(String)}. There is no command method on
-     * {@code LocalPlayer} in 1.20.1 or 1.21.1, and typing into the chat screen from outside the game does not
-     * work — both were measured before this project existed, which is half the reason it exists.
-     */
+    /** Runs a chat command as the player. */
     private static void command(HttpExchange exchange) throws IOException
     {
         BridgeServer.requireMethod(exchange, "POST");
@@ -126,25 +117,8 @@ public final class BridgeRoutes
                 throw new BridgeException(400, "Could not read the request body: " + exception.getMessage());
             }
         });
-        String command = raw == null ? "" : raw.trim();
-        while (command.startsWith("/"))
-            command = command.substring(1).trim();
-        if (command.isEmpty())
-            throw new BridgeException(400, "No command given; send ?command=... or put it in the body");
-
-        String sent = command;
-        long tick = ClientThread.call(() ->
-        {
-            Minecraft minecraft = Minecraft.getInstance();
-            LocalPlayer player = minecraft.player;
-            if (player == null)
-                throw new BridgeException(409, "No player; load a world first (POST /world)");
-            ClientPacketListener connection = player.connection;
-            if (connection == null)
-                throw new BridgeException(409, "The player has no server connection");
-            connection.sendCommand(sent);
-            return BridgeTicks.count();
-        }, BridgeSettings.timeoutMillis());
+        String sent = CommandTool.withoutSlash(raw);
+        long tick = ClientCommand.send(sent, BridgeSettings.timeoutMillis());
 
         HttpSupport.respond(exchange, 200, JsonWriter.document(state ->
         {

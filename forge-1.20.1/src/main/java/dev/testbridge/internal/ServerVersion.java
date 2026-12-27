@@ -1,5 +1,9 @@
 package dev.testbridge.internal;
 
+import com.mojang.brigadier.ResultConsumer;
+import com.mojang.brigadier.context.CommandContext;
+
+import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.level.block.entity.BlockEntity;
 
@@ -20,5 +24,23 @@ final class ServerVersion
     static void load(BlockEntity entity, CompoundTag tag)
     {
         entity.load(tag);
+    }
+
+    static CommandSourceStack withListener(CommandSourceStack source, CommandTool.ResultListener listener)
+    {
+        return source.withCallback(new ResultConsumer<>()
+        {
+            private CommandContext<CommandSourceStack> last;
+
+            /** Minecraft 1.20.1 reports each result twice in a row; see the consumer set in Commands. */
+            @Override
+            public void onCommandComplete(CommandContext<CommandSourceStack> context, boolean success, int result)
+            {
+                if (context == last)
+                    return;
+                last = context;
+                listener.ended(success, result);
+            }
+        });
     }
 }

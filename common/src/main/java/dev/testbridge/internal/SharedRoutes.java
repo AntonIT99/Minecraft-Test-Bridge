@@ -95,6 +95,7 @@ public final class SharedRoutes
             tools.add(new McpTool("get_state", "Get server state", "Reads the current state of the server: tick, player count and loaded dimensions.", McpTool.NO_INPUT, true,
                 arguments -> stateDocument(null, true)));
         tools.addAll(new BuildTools(server).tools());
+        tools.add(new CommandTool(client, server).tool());
         return tools;
     }
 

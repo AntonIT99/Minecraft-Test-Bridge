@@ -59,7 +59,7 @@ The rest of the build is shared, in `gradle/version-module.gradle`.
 
 ### The loader-facing code
 
-Each module has two classes of its own, and `ExampleConsumerMod` differs in the example consumers.
+Each module has three classes of its own, and `ExampleConsumerMod` differs in the example consumers.
 
 **`TestBridgeMod`**, the entry point: the loader's packages and event bus. Its constructor takes
 `(IEventBus, ModContainer)` on 1.21.1 and `FMLJavaModLoadingContext` on 1.20.1. Two differences are
@@ -90,3 +90,12 @@ measurement that put world operations on that path holds there as well.
 
 The `.get()` on 1.20.1's `FLUID_TYPES` is there because Forge builds that registry late and exposes
 it as a `Supplier`.
+
+**`ServerVersion`**, the same for calls a dedicated server needs. `GameVersion` names client classes,
+so it cannot be loaded there:
+
+| Does | 1.21.1 | 1.20.1 |
+| --- | --- | --- |
+| Save a block entity | `saveWithFullMetadata(registries)` | `saveWithFullMetadata()` |
+| Load a block entity | `loadWithComponents(tag, registries)` | `load(tag)` |
+| Hear how a command ended | `withCallback((success, result) -> ...)` | `withCallback((context, success, result) -> ...)`, called twice per command |

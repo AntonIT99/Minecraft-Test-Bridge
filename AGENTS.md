@@ -27,8 +27,9 @@ codebase, two mods:
 - **A shared feature is also an MCP tool**, listed in `SharedRoutes.tools()`. Offer a tool only on a
   side where it can work.
 - PromptBridge runs on dedicated servers, where loading a client class is a crash. In shared code,
-  only reach `ClientThread`, `VanillaState` and `GameVersion` behind the `client` check. The build
-  cannot catch a mistake here; `runPromptServer` can.
+  only reach `ClientThread`, `ClientCommand`, `VanillaState` and `GameVersion` behind the `client`
+  check; version differences a server needs go in `ServerVersion`. The build cannot catch a mistake
+  here; `runPromptServer` can.
 - Both contain `dev.testbridge.api`, so a mod's hooks work with either, and only one can be
   installed at a time.
 - PromptBridge's own rules: off by default, token mandatory, loopback only; no setting weakens these.

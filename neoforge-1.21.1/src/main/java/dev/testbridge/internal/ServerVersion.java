@@ -1,5 +1,6 @@
 package dev.testbridge.internal;
 
+import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.level.block.entity.BlockEntity;
 
@@ -20,5 +21,10 @@ final class ServerVersion
     static void load(BlockEntity entity, CompoundTag tag)
     {
         entity.loadWithComponents(tag, entity.getLevel().registryAccess());
+    }
+
+    static CommandSourceStack withListener(CommandSourceStack source, CommandTool.ResultListener listener)
+    {
+        return source.withCallback(listener::ended);
     }
 }

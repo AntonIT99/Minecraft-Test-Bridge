@@ -113,9 +113,23 @@ Assert-Equal 'undone' (Invoke-Tool 'undo_edit').status 'first undo'
 $again = Get-Counts
 foreach ($name in $counts.Keys) { if ($again[$name] -ne $counts[$name]) { throw "undo: $name was $($counts[$name]) and is $($again[$name])" } }
 Assert-Equal $counts.Count $again.Count 'kinds of blocks after undo'
+$chest = (Invoke-Tool 'run_commands' @{ commands = @('data get block 1002 201 1002 Items[0].id') }).results[0]
+Assert-Equal $true ([bool] ($chest.output -match 'minecraft:diamond')) 'chest contents after undo'
 Assert-Equal 'undone' (Invoke-Tool 'undo_edit').status 'second undo'
 Assert-Equal $volume (Get-Counts)['minecraft:air'] 'air after undoing everything'
 
 $answer = Invoke-Mcp 'tools/call' @{ name = 'place_blocks'; arguments = @{ shapes = @(@{ shape = 'box'; block = 'minecraft:nope'; from = 0, 0, 0; to = 1, 1, 1 }) } }
 Assert-Equal $true $answer.isError 'an unknown block is refused'
+
+$results = (Invoke-Tool 'run_commands' @{ commands = '/time set 6000', 'time query daytime', 'nonsense', 'execute if block 1000 200 1000 minecraft:stone' }).results
+Assert-Equal $true $results[0].success '/time set'
+Assert-Equal 6000 $results[0].result 'result of /time set, counted once'
+Assert-Equal $true ($results[1].output[0] -match '\d+') 'output of time query'
+Assert-Equal $false $results[2].success 'an unknown command fails'
+Assert-Equal $true ($results[2].output.Count -gt 0) 'and says why'
+Assert-Equal $false $results[3].success 'a condition that is not met fails'
+Invoke-Tool 'run_commands' @{ commands = 'forceload add 1000 1000', 'summon minecraft:armor_stand 1000 200 1000 {NoGravity:1b,Tags:["smoke"]}' } | Out-Null
+$results = (Invoke-Tool 'run_commands' @{ commands = 'kill @e[tag=smoke]', 'kill @e[tag=smoke]', 'forceload remove 1000 1000' }).results
+Assert-Equal $true $results[0].success 'summoned entity found'
+Assert-Equal $false $results[1].success 'and gone after kill'
 Write-Host 'Passed'

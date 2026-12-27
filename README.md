@@ -209,7 +209,7 @@ distinguishes a bad request (400), a wrong state such as no world loaded (409) a
 | `/command` | POST | Runs a chat command. `?command=time+set+noon`, or the command as the request body. A leading `/` is optional. |
 | `/screenshot` | POST | Writes a PNG into the run's `screenshots` folder and answers with its absolute path, size and pixel dimensions. `?name=` sets the file name. |
 | `/action` | POST | Runs an action a consuming mod registered. `?name=...`, plus whatever parameters that action reads. |
-| `/mcp` | POST | The Model Context Protocol, for AI agents: state, sources and actions as typed tools. `claude mcp add --transport http minecraft http://127.0.0.1:9876/mcp` connects Claude Code. |
+| `/mcp` | POST | The Model Context Protocol, for AI agents: state, sources, actions, building with undo and commands as typed tools. `claude mcp add --transport http minecraft http://127.0.0.1:9876/mcp` connects Claude Code. |
 | `/input` | POST | `?action=use_block` uses the targeted block with the main hand. `?action=click&screen=...&x=...&y=...` clicks a container in GUI coordinates. Use the `client.screen` class from `/state` and divide screenshot coordinates by `client.window.guiScale`. The optional `button` defaults to 0 (left). A block use may open a menu asynchronously. |
 | `/wait` | POST | Waits for client ticks: `?ticks=40`. This is how a script waits for a world to settle before a screenshot, instead of sleeping and hoping. |
 | `/world` | POST | Creates or opens a single-player world and enters it. `?preset=flat&gamemode=creative&difficulty=peaceful&seed=1&cheats=true&recreate=true`. `preset` takes any registered world preset, a mod's own included. |
@@ -315,7 +315,7 @@ write before answering, so a 200 means the PNG is on disk, not that one was requ
 | `common/src/dev/java` | What only Test Bridge has: its gates, and endpoints such as `/world`, `/input` and `/quit`. |
 | `common/src/prod/java`, `promptbridge/` | PromptBridge, the production edition. |
 | `common/src/test/java` | Unit tests for the JSON writer and the registry, which need no game. Both modules run them. |
-| `neoforge-1.21.1`, `forge-1.20.1` | One module per Minecraft version: the entry point, `GameVersion`, the mod metadata, the version numbers. |
+| `neoforge-1.21.1`, `forge-1.20.1` | One module per Minecraft version: the entry point, `GameVersion`, `ServerVersion`, the mod metadata, the version numbers. |
 | `gradle/version-module.gradle` | The build both modules share, and why `common` is not a project of its own. |
 | `scripts/bridge.ps1` | A thin wrapper around the endpoints. |
 | `scripts/smoke-test.ps1` | The end-to-end check. |

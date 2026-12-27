@@ -5,7 +5,7 @@ code is where it goes.
 
 1. **MCP endpoint. Done.** The bridge speaks the Model Context Protocol, so Claude and other agents
    see typed tools. Only tools that work on that side are offered.
-2. **Build, inspect, undo.** Read a region, place blocks and shapes, run commands and get their
+2. **Build, inspect, undo. Done.** Read a region, place blocks and shapes, run commands and get their
    output. Edits run through a queue spread over ticks, with progress, cancel, limits and undo.
 3. **See the result.** Screenshots and a movable camera on the client.
 4. **Entities and squads.** Spawn, equip and group entities; give orders such as move, hold and

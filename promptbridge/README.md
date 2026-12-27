@@ -4,8 +4,8 @@ The production edition of [Test Bridge](../README.md): it lets an AI agent work 
 Minecraft game, on the client, the server, or both. The goal is to build, stage battles and
 cinematic scenes, and assist while playing.
 
-**Status: foundation.** An agent can connect and read state, and call actions other mods register.
-It cannot change the world by itself yet. The [roadmap](../docs/promptbridge-roadmap.md) has the
+**Status: building and commands work.** An agent can read the world, build with undo and run any
+command. It cannot see the game yet, and has no tools of its own for battles or scenes. The [roadmap](../docs/promptbridge-roadmap.md) has the
 plan.
 
 ## Two editions
@@ -46,6 +46,32 @@ Then ask Claude about the game. It gets these tools:
 | `get_state` | World, player and server, plus what mods report | Client, server |
 | `list_extensions` | The state sources and actions mods add | Client |
 | `run_action` | Runs an action a mod provides | Client |
+| `read_blocks` | The blocks of a box, or only how many of each | World |
+| `read_surface` | Ground height and top block of an area | World |
+| `place_blocks` | Boxes, spheres, cylinders, lines, single blocks and patterns, as one edit | World |
+| `get_edits`, `cancel_edit` | Progress of the edits, and stopping one | World |
+| `undo_edit` | Takes back the newest edit; again for the one before | World |
+| `run_commands` | Runs any commands and returns their output | World; elsewhere see below |
+
+*World* means a dedicated server or a single-player world. On someone else's server, connect to the
+bridge there.
+
+### Building and undo
+
+- One `place_blocks` call covers up to 1,000,000 blocks and is one step of undo. Large edits run in
+  the background while the game keeps going, also while a single-player game is paused.
+- Undo restores blocks and what was in them, such as a chest's contents. It overwrites whatever
+  changed in those places since. It does not cover what the game does by itself afterwards, such as
+  water spreading, sand falling or leaves decaying, nor anything done by commands.
+- Building where the world was never generated makes the game generate it first, which can stall it for
+  a few seconds.
+- The last 50 edits, or 3,000,000 changed blocks, are remembered until the world is closed.
+
+### Commands
+
+They run as the server, with full rights, and operators see them in chat like any other operator's.
+On a server without PromptBridge they are sent as the player instead: with that player's rights, and
+the output only appears in the game's chat.
 
 `/mcp` speaks protocol version 2026-07-28 and the older 2025-11-25 and 2025-06-18. Any agent that
 supports MCP over HTTP with a custom header can use it.
@@ -65,7 +91,10 @@ A client and a dedicated server on the same machine need different `port` values
 ## Safety
 
 - **Off by default**, and a config file that cannot be understood keeps it off.
-- **The token is mandatory.** Anyone who has it can use the bridge, so keep the file private.
+- **The token is mandatory.** Anyone who has it can run any command, including `/stop` and `/op`, so
+  keep the file private.
+- **Commands cannot be undone.** Make a backup before letting an agent loose on a world you care
+  about, and keep Claude Code's question before each `run_commands` call.
 - **Web pages are kept out**: a request with a foreign `Host` or `Origin` is refused.
 - **Loopback only.** For a server on another machine, use an SSH tunnel to its loopback port.
 
