@@ -89,6 +89,15 @@ final class CommandTool
             json.put("linesLeftOut", output.size() - MAX_OUTPUT_LINES);
     }
 
+    /** @return the command's output if it failed, otherwise {@code null} */
+    static String failure(MinecraftServer server, String command)
+    {
+        List<String> output = new ArrayList<>();
+        Outcome outcome = new Outcome();
+        server.getCommands().performPrefixedCommand(ServerVersion.withListener(server.createCommandSourceStack().withSource(new Capture(output)), outcome), command);
+        return outcome.success ? null : String.join(" ", output);
+    }
+
     /** Commands are written with a leading slash as often as without. */
     static String withoutSlash(String raw)
     {

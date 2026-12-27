@@ -1,6 +1,10 @@
 package dev.testbridge.internal;
 
 import com.mojang.blaze3d.systems.RenderSystem;
+import net.minecraftforge.client.event.RenderGuiEvent;
+import net.minecraftforge.client.event.RenderPlayerEvent;
+import net.minecraftforge.client.event.ViewportEvent;
+import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.fml.ModList;
 import net.minecraftforge.registries.ForgeRegistries;
 import org.lwjgl.opengl.GL11;
@@ -80,6 +84,32 @@ final class GameVersion
     static boolean isTerrainDrawn(Minecraft minecraft)
     {
         return minecraft.levelRenderer.hasRenderedAllChunks();
+    }
+
+    /** Lets {@link SceneView} turn and zoom the camera, and leave the player out of the picture. */
+    static void listenForCamera()
+    {
+        MinecraftForge.EVENT_BUS.addListener((ViewportEvent.ComputeFov event) ->
+        {
+            if (SceneView.isFilming())
+                event.setFOV(SceneView.fov(event.getPartialTick()));
+        });
+        MinecraftForge.EVENT_BUS.addListener((ViewportEvent.ComputeCameraAngles event) ->
+        {
+            if (SceneView.isFilming())
+                event.setRoll(SceneView.roll(event.getPartialTick()));
+        });
+        // hideGui is not enough: 1.20.1 draws the chat all the same while a screen is open.
+        MinecraftForge.EVENT_BUS.addListener((RenderGuiEvent.Pre event) ->
+        {
+            if (SceneView.isFilming())
+                event.setCanceled(true);
+        });
+        MinecraftForge.EVENT_BUS.addListener((RenderPlayerEvent.Pre event) ->
+        {
+            if (SceneView.hides(event.getEntity()))
+                event.setCanceled(true);
+        });
     }
 
     /** Draws one more frame into the main render target, as {@code Minecraft.runTick} does. */

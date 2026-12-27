@@ -25,6 +25,10 @@ public final class GameThread
      */
     public static <T> T call(BlockableEventLoop<?> loop, String name, Supplier<T> task, long timeoutMillis)
     {
+        // A loop that is busy with a task queues another one even from its own thread, which would
+        // then wait for itself.
+        if (loop.isSameThread())
+            return task.get();
         CompletableFuture<T> future = loop.submit(task);
         try
         {

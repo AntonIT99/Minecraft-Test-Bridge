@@ -4,9 +4,9 @@ The production edition of [Test Bridge](../README.md): it lets an AI agent work 
 Minecraft game, on the client, the server, or both. The goal is to build, stage battles and
 cinematic scenes, and assist while playing.
 
-**Status: building, seeing, squads and commands work.** An agent can read the world, build and
-decorate with undo, look at the result from any angle, stage battles and run any command. It has no
-tools of its own for scenes yet. The [roadmap](../docs/promptbridge-roadmap.md) has the plan.
+**Status: building, seeing, squads, scenes and commands work.** An agent can read the world, build
+and decorate with undo, look at the result from any angle, stage battles, direct cinematic scenes and
+run any command. The [roadmap](../docs/promptbridge-roadmap.md) has the plan.
 
 ## Two editions
 
@@ -55,6 +55,10 @@ Then ask Claude about the game. It gets these tools:
 | `spawn_squad` | Spawns up to 256 mobs in formation, equipped as wanted | World |
 | `command_squads` | Orders: move, advance, hold, attack, follow or free | World |
 | `get_squads`, `remove_squads` | How the squads are doing, and taking them away | World |
+| `save_scene` | Writes down a scene: camera shots, actors and cues on a timeline | World |
+| `preview_scene` | Moments of a scene as one picture, to check the framing | Single-player world |
+| `play_scene`, `stop_scene` | Plays a scene, from any second, and breaks it off | World |
+| `get_scenes`, `delete_scene` | The saved scenes and how the last one went, and deleting one | World |
 | `run_commands` | Runs any commands and returns their output | World; elsewhere see below |
 
 *World* means a dedicated server or a single-player world. On someone else's server, connect to the
@@ -98,6 +102,26 @@ bridge there.
   tool, but they have no order any more and until then behave as usual for their kind.
 - Undo does not cover squads or what they destroy, such as a creeper's crater.
 - Commands reach them as `@e[tag=squad.<name>]`.
+
+### Scenes
+
+- A scene has **shots** (a fixed camera or a smooth path, looking at a point or keeping someone in
+  view, moving along with them, zooming, tilting, shaking), **actors** (mobs that walk, look, speak in
+  subtitles, swing, ride, fall, change what they hold), and **cues**: any command, and squads for
+  battles. Subtitles, titles, fades and black bars belong to it as well.
+- Scenes are kept with the world, in `promptbridge/scenes/<name>.json`, and can be played again at any
+  time. Actors do exactly the same each time; squads fight for themselves, so a battle may end
+  differently.
+- While a scene plays, the player sees only the scene and cannot act. **Escape** ends it at once. It
+  also ends if the player is hurt, since they could not defend themselves. Then the actors and the
+  squads the scene raised vanish, the scene's `after` commands run, and the player has their own view
+  back.
+- The screen stays black for a few seconds first, while the game prepares the terrain of all shots.
+- The camera has to stay within the player's render distance; the agent asks before moving the player.
+- Actors walk straight from point to point, up and down steps but not around obstacles, and cannot be
+  hurt. What cues do to the world stays, unless `after` puts it back; undo does not cover it.
+- On a dedicated server, a scene plays its actors and cues for everyone there. The camera, subtitles
+  and fades exist only in a single-player world for now.
 
 ### Pictures
 

@@ -9,9 +9,11 @@ import net.neoforged.fml.loading.FMLLoader;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.GameShuttingDownEvent;
+import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 
 import dev.testbridge.api.TestBridge;
 import dev.testbridge.internal.BridgeLifecycle;
+import dev.testbridge.internal.SceneTools;
 
 /**
  * The NeoForge 1.21.1 entry point.
@@ -38,6 +40,7 @@ public final class TestBridgeMod
             modBus.addListener(FMLClientSetupEvent.class, event -> event.enqueueWork(() -> BridgeLifecycle.start(port, version)));
             NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> BridgeLifecycle.endClientTick());
             NeoForge.EVENT_BUS.addListener(GameShuttingDownEvent.class, event -> BridgeLifecycle.stop());
+            NeoForge.EVENT_BUS.addListener(ServerStoppingEvent.class, event -> SceneTools.serverStopping());
         });
     }
 }

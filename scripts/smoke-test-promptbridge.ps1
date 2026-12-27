@@ -58,7 +58,7 @@ function Invoke-Mcp([string] $Method, [hashtable] $Params = @{})
     $Params._meta = @{ 'io.modelcontextprotocol/protocolVersion' = $version; 'io.modelcontextprotocol/clientCapabilities' = @{} }
     $headers = $auth + @{ 'MCP-Protocol-Version' = $version; 'Mcp-Method' = $Method }
     if ($Params.name) { $headers['Mcp-Name'] = $Params.name }
-    $body = @{ jsonrpc = '2.0'; id = 1; method = $Method; params = $Params } | ConvertTo-Json -Depth 8
+    $body = @{ jsonrpc = '2.0'; id = 1; method = $Method; params = $Params } | ConvertTo-Json -Depth 20
     (Invoke-RestMethod "$base/mcp" -Method Post -Headers $headers -ContentType 'application/json' -Body $body -TimeoutSec 15).result
 }
 
@@ -213,6 +213,38 @@ else
     until ($squad.situation -eq 'in position' -or (Get-Date) -gt $deadline)
     Assert-Equal 'in position' $squad.situation 'golems moved'
 }
+# A scene on the same platform, filmed near the player.
+$eye = if ($Side -eq 'client') { $mcpState.player.position } else { 0, 100, 0 }
+$scene = @{
+    camera = @(@{ duration = 3; look_at = $eye; path = @(@{ position = ($eye[0] + 6), ($eye[1] + 6), $eye[2] }, @{ position = $eye[0], ($eye[1] + 6), ($eye[2] + 6); fov = 40 }) })
+    actors = @(@{ name = 'Smoke'; entity = 'minecraft:chicken'; position = 1000.5, 201, 1000.5; actions = @(@{ at = 0; do = 'walk'; path = @(, @(1005.5, 201, 1000.5)); speed = 5 }, @{ at = 2; do = 'say'; text = 'Cluck' }) })
+    cues = @(@{ at = 1; commands = @('setblock 1010 202 1012 minecraft:stone') })
+    after = @('setblock 1010 202 1012 minecraft:air')
+}
+Assert-Equal $true (Invoke-Mcp 'tools/call' @{ name = 'save_scene'; arguments = @{ name = 'smoke'; scene = @{ camera = @(@{ paht = @() }) } } }).isError 'a misspelt key is refused'
+$saved = Invoke-Tool 'save_scene' @{ name = 'smoke'; scene = $scene }
+Assert-Equal 'smoke' $saved.saved 'scene saved'
+Assert-Equal $null $saved.warnings 'without warnings'
+if ($Side -eq 'client')
+{
+    $stills = (Invoke-Mcp 'tools/call' @{ name = 'preview_scene'; arguments = @{ name = 'smoke'; times = 0, 2.5; width = 640 } }).content[1]
+    Assert-Equal 'image/png' $stills.mimeType 'preview type'
+}
+Assert-Equal $true (Invoke-Tool 'play_scene' @{ name = 'smoke' }).playing 'scene playing'
+Assert-Equal $true (Invoke-Mcp 'tools/call' @{ name = 'play_scene'; arguments = @{ name = 'smoke' } }).isError 'one scene at a time'
+Start-Sleep -Milliseconds 1700
+$results = (Invoke-Tool 'run_commands' @{ commands = 'execute if entity @e[tag=scene.actor,x=1005.5,y=201,z=1000.5,distance=..0.5]', 'execute if block 1010 202 1012 minecraft:stone' }).results
+Assert-Equal $true $results[0].success 'the actor has walked there'
+Assert-Equal $true $results[1].success 'the cue was given'
+$deadline = (Get-Date).AddSeconds(15)
+do { Start-Sleep -Milliseconds 300; $scenes = Invoke-Tool 'get_scenes' } until (-not $scenes.last.playing -or (Get-Date) -gt $deadline)
+Assert-Equal $false $scenes.last.playing 'scene over'
+Assert-Equal $null $scenes.last.problems 'without problems'
+$results = (Invoke-Tool 'run_commands' @{ commands = 'execute if entity @e[tag=scene.actor]', 'execute if block 1010 202 1012 minecraft:air' }).results
+Assert-Equal $false $results[0].success 'the actor is gone'
+Assert-Equal $true $results[1].success 'and the place put back'
+Assert-Equal 'smoke' (Invoke-Tool 'delete_scene' @{ name = 'smoke' }).deleted 'scene deleted'
+
 $removed = Invoke-Tool 'remove_squads' @{ squads = 'smoke-giants', 'smoke-birds', 'smoke-armed' }
 Assert-Equal 3 @($removed.squads.Where({ $_.removed })).Count 'squads removed'
 Assert-Equal 'undone' (Invoke-Tool 'undo_edit').status 'undo of the platform'

@@ -1,5 +1,6 @@
 package dev.testbridge.internal;
 
+import com.google.gson.JsonObject;
 import com.mojang.brigadier.StringReader;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 
@@ -121,6 +122,31 @@ final class SquadTools
             new McpTool("remove_squads", "Remove squads", "Makes squads vanish, without dying. Members that are not loaded stay; for those, forceload the place get_squads names, and try again.",
                 "{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"squads\"],\"properties\":{\"squads\":" + NAMES.formatted("Which ones.") + "}}", false,
                 arguments -> onServer(all -> remove(all, new ToolArguments(arguments)))));
+    }
+
+    /** For cues, on the server thread. */
+    String use(String tool, JsonObject arguments)
+    {
+        ToolArguments given = new ToolArguments(arguments);
+        return onServer(all -> switch (tool)
+        {
+            case "spawn_squad" -> spawn(all, given);
+            case "command_squads" -> command(all, given);
+            case "remove_squads" -> remove(all, given);
+            default -> throw new IllegalArgumentException(tool);
+        });
+    }
+
+    /** On the server thread. @return where each squad is */
+    Map<String, Vec3> places(MinecraftServer running)
+    {
+        Squads all = squads.get();
+        Map<String, Vec3> places = new LinkedHashMap<>();
+        if (current.get() == running && all != null)
+            for (Squad squad : all.byName.values())
+                if (squad.center() != null)
+                    places.put(squad.name, squad.center());
+        return places;
     }
 
     private String onServer(Function<Squads, String> work)
@@ -248,7 +274,7 @@ final class SquadTools
         return report(all, List.of(squad), notPlaced, harmless);
     }
 
-    private static Mob mob(ServerLevel level, ToolArguments entry, Vec3 middle, boolean drops)
+    static Mob mob(ServerLevel level, ToolArguments entry, Vec3 middle, boolean drops)
     {
         String id = entry.string("entity");
         EntityType<?> type = EntityType.byString(id).filter(EntityType::canSummon).orElseThrow(() -> new BridgeException(400, "No such entity: " + id));
@@ -307,18 +333,24 @@ final class SquadTools
         {
             ItemStack stack = ItemStack.EMPTY;
             if (equipment.has(slotName))
-                try
-                {
-                    StringReader reader = new StringReader(equipment.string(slotName));
-                    stack = ServerVersion.item(level.getServer(), reader);
-                    if (reader.canRead())
-                        throw new BridgeException(400, "Cannot read the item " + reader.getString() + " from " + reader.getRemaining());
-                }
-                catch (CommandSyntaxException failure)
-                {
-                    throw new BridgeException(400, slotName + ": " + failure.getMessage());
-                }
+                stack = item(level.getServer(), slotName, equipment.string(slotName));
             mob.setItemSlot(EquipmentSlot.byName(slotName), stack);
+        }
+    }
+
+    static ItemStack item(MinecraftServer server, String slotName, String text)
+    {
+        try
+        {
+            StringReader reader = new StringReader(text);
+            ItemStack stack = ServerVersion.item(server, reader);
+            if (reader.canRead())
+                throw new BridgeException(400, "Cannot read the item " + reader.getString() + " from " + reader.getRemaining());
+            return stack;
+        }
+        catch (CommandSyntaxException failure)
+        {
+            throw new BridgeException(400, slotName + ": " + failure.getMessage());
         }
     }
 

@@ -82,7 +82,11 @@ What the entry points have in common is in `BridgeLifecycle`.
 | Name a fluid type | `NeoForgeRegistries.FLUID_TYPES.getKey(...)` | `ForgeRegistries.FLUID_TYPES.get().getKey(...)` |
 | Whether the terrain in view is meshed | `levelRenderer.hasRenderedAllSections()` | `levelRenderer.hasRenderedAllChunks()` |
 | Draw a frame | `gameRenderer.render(minecraft.getTimer(), true)` | `gameRenderer.render(minecraft.getFrameTime(), Util.getNanos(), true)` |
+| Turn and zoom a scene's camera, hide player and HUD | `ViewportEvent`, `RenderPlayerEvent`, `RenderGuiEvent` of NeoForge | the same events of Forge |
 | List the mods | `net.neoforged.fml.ModList` | `net.minecraftforge.fml.ModList` |
+
+The HUD needs an event because `hideGui` is not enough: 1.20.1 draws the chat all the same while a
+screen is open.
 
 `Minecraft.disconnect()` does not exist on 1.20.1; `clearLevel` is what it calls underneath, and
 the dirt screen is the one the pause menu hands it, so the integrated server has somewhere to

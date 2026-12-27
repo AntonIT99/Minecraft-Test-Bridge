@@ -4,6 +4,7 @@ import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.GameShuttingDownEvent;
 import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.event.server.ServerStoppingEvent;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
@@ -12,6 +13,7 @@ import net.minecraftforge.fml.loading.FMLLoader;
 
 import dev.testbridge.api.TestBridge;
 import dev.testbridge.internal.BridgeLifecycle;
+import dev.testbridge.internal.SceneTools;
 
 /**
  * The Forge 1.20.1 entry point.
@@ -51,6 +53,7 @@ public final class TestBridgeMod
                     BridgeLifecycle.endClientTick();
             });
             MinecraftForge.EVENT_BUS.addListener((GameShuttingDownEvent event) -> BridgeLifecycle.stop());
+            MinecraftForge.EVENT_BUS.addListener((ServerStoppingEvent event) -> SceneTools.serverStopping());
         });
     }
 }

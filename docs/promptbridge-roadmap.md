@@ -12,7 +12,8 @@ code is where it goes.
 4. **Entities and squads. Done.** Groups of mobs in formation, equipped as wanted, that carry out
    orders such as move, hold and attack by themselves.
 5. **Extension API.** Other mods register their own tools: vehicles, factions, creatures.
-6. **Scenes.** Camera paths, actors and cues on a timeline that can be saved and replayed.
+6. **Scenes. Done.** Camera paths, actors and cues on a timeline that can be saved and replayed. On
+   a dedicated server only the actors and cues; the camera there needs step 7.
 7. **Both sides together.** A client and a dedicated server that both have the mod cooperate, with
    permissions deciding who may do what.
 8. **A client for the agent.** On a server or LAN world, the agent starts a client of its own for a

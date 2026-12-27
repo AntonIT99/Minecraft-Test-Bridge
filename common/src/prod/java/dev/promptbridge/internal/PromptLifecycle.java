@@ -17,6 +17,7 @@ import dev.testbridge.internal.BridgeServer;
 import dev.testbridge.internal.BridgeTicks;
 import dev.testbridge.internal.HttpSupport;
 import dev.testbridge.internal.JsonWriter;
+import dev.testbridge.internal.SceneTools;
 import dev.testbridge.internal.SharedRoutes;
 
 /**
@@ -77,6 +78,7 @@ public final class PromptLifecycle
     /** Detaches while the server still runs its tasks; a stopped one would run them on our thread. */
     public static void serverStopping()
     {
+        SceneTools.serverStopping();
         minecraftServer = null;
         if (!onClient)
             stop();

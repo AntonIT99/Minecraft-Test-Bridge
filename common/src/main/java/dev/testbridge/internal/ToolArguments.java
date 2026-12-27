@@ -13,6 +13,14 @@ record ToolArguments(JsonObject json)
     /** Minecraft's own horizontal limit; it also keeps the sums on coordinates inside an int. */
     private static final int MAX_COORDINATE = 30_000_000;
 
+    /** For documents that are saved: a misspelt key would otherwise show only when it is played. */
+    void only(String... keys)
+    {
+        for (String key : json.keySet())
+            if (!List.of(keys).contains(key))
+                throw new BridgeException(400, "Nothing here is called " + key + "; possible are " + String.join(", ", keys));
+    }
+
     boolean has(String key)
     {
         return json.has(key) && !json.get(key).isJsonNull();
