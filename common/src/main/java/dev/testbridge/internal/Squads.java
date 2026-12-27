@@ -13,9 +13,12 @@ import net.minecraft.world.scores.PlayerTeam;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -26,6 +29,8 @@ final class Squads
 {
     /** Without characters that would need quotes in a selector such as {@code @e[tag=squad.red]}. */
     static final String TAG = "squad.";
+    /** Not the same, because a vehicle may be a mob too. */
+    private static final String VEHICLE_TAG = "squadvehicle.";
     private static final int UPDATE_TICKS = 10;
     /** A single-player game that is paused does not tick. */
     private static final long PAUSED_NANOS = TimeUnit.SECONDS.toNanos(1);
@@ -72,6 +77,7 @@ final class Squads
         for (Squad squad : byName.values())
         {
             findMembers(squad);
+            findRides(squad);
             for (Mob mob : squad.present())
                 if (mob.getTarget() != null)
                     counted.merge(mob.getTarget(), 1, Integer::sum);
@@ -106,6 +112,39 @@ final class Squads
             if (member.mob != null)
                 member.lastSeen = member.mob.position();
         }
+    }
+
+    private static void findRides(Squad squad)
+    {
+        for (var each = squad.vehicles.entrySet().iterator(); each.hasNext();)
+        {
+            Map.Entry<UUID, Entity> vehicle = each.next();
+            Entity entity = vehicle.getValue();
+            if (entity != null && entity.isRemoved())
+            {
+                if (entity.getRemovalReason().shouldDestroy())
+                {
+                    each.remove();
+                    continue;
+                }
+                entity = null;
+            }
+            vehicle.setValue(entity == null ? squad.level.getEntity(vehicle.getKey()) : entity);
+        }
+        Set<UUID> driven = new HashSet<>();
+        for (Squad.Member member : squad.members)
+        {
+            member.ride = member.mob == null ? null : Vehicles.of(member.mob);
+            if (member.ride != null && member.ride.isDriver())
+                driven.add(member.ride.seat().vehicle());
+        }
+        // Someone takes over from a driver who fell. A player at the wheel is left there.
+        for (Squad.Member member : squad.members)
+            if (member.ride != null && !driven.contains(member.ride.seat().vehicle()) && Vehicles.board(member.ride.provider(), member.mob, member.ride.seat().vehicle(), 0))
+            {
+                driven.add(member.ride.seat().vehicle());
+                member.ride = Vehicles.of(member.mob);
+            }
     }
 
     private List<LivingEntity> enemies(Squad squad)
@@ -160,22 +199,45 @@ final class Squads
         for (ServerLevel level : server.getAllLevels())
             for (Entity entity : level.getAllEntities())
             {
+                adoptVehicle(entity, level);
                 if (!(entity instanceof Mob mob) || !mob.isAlive())
                     continue;
                 String name = mob.getTags().stream().filter(tag -> tag.startsWith(TAG)).map(tag -> tag.substring(TAG.length())).findFirst().orElse(null);
                 if (name == null)
                     continue;
                 Squad squad = byName.get(name);
-                if (squad == null)
+                if (squad == null || squad.members.isEmpty() && squad.order.kind() == Squad.Kind.FREE)
                 {
                     String side = mob.getTeam() != null && mob.getTeam().getName().startsWith(TAG) ? mob.getTeam().getName().substring(TAG.length()) : name;
-                    squad = new Squad(name, side, level, free());
+                    Squad found = new Squad(name, side, level, free());
+                    // Its vehicle may have been found first, which does not know the side.
+                    if (squad != null && squad.level == level)
+                        found.vehicles.putAll(squad.vehicles);
+                    squad = found;
                     byName.put(name, squad);
                 }
                 Squad known = squad;
                 if (known.level == level && known.members.stream().noneMatch(member -> member.id.equals(mob.getUUID())))
                     add(known, mob);
             }
+    }
+
+    private void adoptVehicle(Entity entity, ServerLevel level)
+    {
+        if (entity.isRemoved())
+            return;
+        String name = entity.getTags().stream().filter(tag -> tag.startsWith(VEHICLE_TAG)).map(tag -> tag.substring(VEHICLE_TAG.length())).findFirst().orElse(null);
+        if (name == null)
+            return;
+        Squad squad = byName.computeIfAbsent(name, unknown -> new Squad(unknown, unknown, level, free()));
+        if (squad.level == level)
+            squad.vehicles.put(entity.getUUID(), entity);
+    }
+
+    void add(Squad squad, Entity vehicle)
+    {
+        vehicle.addTag(VEHICLE_TAG + squad.name);
+        squad.vehicles.put(vehicle.getUUID(), vehicle);
     }
 
     static Squad.Order free()
@@ -206,6 +268,7 @@ final class Squads
     int remove(Squad squad)
     {
         findMembers(squad);
+        findRides(squad);
         for (var each = squad.members.iterator(); each.hasNext();)
         {
             Mob mob = each.next().mob;
@@ -214,8 +277,16 @@ final class Squads
             each.remove();
             mob.discard();
         }
-        if (!squad.members.isEmpty())
-            return squad.members.size();
+        for (var each = squad.vehicles.values().iterator(); each.hasNext();)
+        {
+            Entity vehicle = each.next();
+            if (vehicle == null)
+                continue;
+            each.remove();
+            vehicle.discard();
+        }
+        if (!squad.members.isEmpty() || !squad.vehicles.isEmpty())
+            return squad.members.size() + squad.vehicles.size();
         byName.remove(squad.name);
         dropTeams();
         return 0;

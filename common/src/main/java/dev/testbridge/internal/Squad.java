@@ -5,6 +5,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.FluidTags;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -16,8 +17,10 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -57,6 +60,8 @@ final class Squad
         Vec3 lastSeen;
         /** Its own place under the current order. */
         Vec3 post;
+        /** The mod's vehicle it sits in, or {@code null}. As of the last update. */
+        Vehicles.Ride ride;
 
         Member(Squad squad, Mob mob)
         {
@@ -68,7 +73,18 @@ final class Squad
 
         boolean isRanged()
         {
-            return mob instanceof RangedAttackMob;
+            return mob instanceof RangedAttackMob && ride == null;
+        }
+
+        /** Whoever drives or walks has a place in the formation; the others are where their vehicle is. */
+        boolean hasPlace()
+        {
+            return mob != null && (ride == null || ride.isDriver());
+        }
+
+        boolean isInPosition()
+        {
+            return mob != null && post != null && SquadGoals.isNear(mob, post, ride == null ? SquadGoals.NEARLY : SquadGoals.VEHICLE_NEARLY);
         }
     }
 
@@ -76,6 +92,8 @@ final class Squad
     final String side;
     final ServerLevel level;
     final List<Member> members = new ArrayList<>();
+    /** Those raised with it. {@code null} while the chunk is not loaded. */
+    final Map<UUID, Entity> vehicles = new HashMap<>();
     int lost;
     Order order;
     /** Everyone this squad may fight now, wherever they are. */
@@ -108,12 +126,16 @@ final class Squad
     void form(Vec3 middle, Vec3 facing)
     {
         // Stable, so that nobody changes places when a comrade falls or the leader takes a step.
-        List<Member> ordered = members.stream().filter(member -> member.mob != null).sorted(Comparator.comparing(Member::isRanged)).toList();
+        List<Member> ordered = members.stream().filter(Member::hasPlace).sorted(Comparator.comparing(Member::isRanged)).toList();
         if (ordered.isEmpty())
             return;
         double[][] slots = order.formation().slots(ordered.size(), order.spacing());
         for (int index = 0; index < slots.length; index++)
             ordered.get(index).post = stand(level, at(middle, facing, slots[index]));
+        for (Member member : members)
+            if (member.mob != null && !member.hasPlace())
+                member.post = ordered.stream().filter(driver -> driver.ride != null && driver.ride.seat().vehicle().equals(member.ride.seat().vehicle())).map(driver -> driver.post).findFirst()
+                    .orElse(null);
     }
 
     static Vec3 at(Vec3 middle, Vec3 facing, double[] slot)
@@ -144,6 +166,17 @@ final class Squad
         return null;
     }
 
+    /** Where a vehicle goes: on the ground, on the water above it, or in the air where there is neither. */
+    static Vec3 surface(ServerLevel level, Vec3 place)
+    {
+        Vec3 ground = stand(level, place);
+        BlockPos pos = BlockPos.containing(ground.x, ground.y + 0.01, ground.z);
+        int depth = 0;
+        while (depth < 64 && level.getFluidState(pos.above(depth)).is(FluidTags.WATER))
+            depth++;
+        return depth == 0 ? ground : new Vec3(ground.x, pos.getY() + depth, ground.z);
+    }
+
     private static boolean isFree(ServerLevel level, BlockPos pos)
     {
         return level.getBlockState(pos).getCollisionShape(level, pos).isEmpty() && !level.getBlockState(pos).getFluidState().is(FluidTags.LAVA);
@@ -167,7 +200,7 @@ final class Squad
             return "fighting";
         if (order.kind() == Kind.ATTACK)
             return enemies.isEmpty() ? "no enemies left" : "marching";
-        return members.stream().anyMatch(member -> member.mob != null && member.post != null && !SquadGoals.isNear(member.mob, member.post, SquadGoals.NEARLY)) ? "marching" : "in position";
+        return members.stream().anyMatch(member -> member.mob != null && member.post != null && !member.isInPosition()) ? "marching" : "in position";
     }
 
     void write(StateBuilder json)
@@ -180,6 +213,9 @@ final class Squad
         json.put("situation", situation());
         json.put("alive", members.size());
         json.put("lost", lost);
+        long crewed = members.stream().filter(member -> member.ride != null).map(member -> member.ride.seat().vehicle()).distinct().count();
+        if (crewed > 0 || !vehicles.isEmpty())
+            json.put("crewedVehicles", crewed);
         if (mobs.size() < members.size())
         {
             json.put("notLoaded", members.size() - mobs.size());
@@ -206,7 +242,7 @@ final class Squad
         double health = mobs.stream().mapToDouble(Mob::getHealth).sum();
         double most = mobs.stream().mapToDouble(Mob::getMaxHealth).sum();
         json.put("healthPercent", Math.round(100 * health / most));
-        long arrived = members.stream().filter(member -> member.mob != null && member.post != null && SquadGoals.isNear(member.mob, member.post, SquadGoals.NEARLY)).count();
+        long arrived = members.stream().filter(Member::isInPosition).count();
         if (order.kind() != Kind.FREE && order.kind() != Kind.ATTACK)
             json.put("inPosition", arrived);
     }

@@ -25,6 +25,9 @@ final class SquadGoals
     private static final double THERE = 0.8;
     /** Comrades push; not everyone who is shoved a little should start walking again. */
     static final double NEARLY = 2;
+    static final double VEHICLE_NEARLY = 7;
+    /** Looking for allies in the line of fire is not for every tick. */
+    private static final int AIM_TICKS = 5;
     private static final int REPATH_TICKS = 40;
     /** Path finding gives up on long ways, so those are walked in stages. */
     private static final double STAGE = 20;
@@ -39,13 +42,14 @@ final class SquadGoals
         if (mob.goalSelector.getAvailableGoals().stream().noneMatch(goal -> goal.getGoal() instanceof March))
         {
             mob.goalSelector.addGoal(FIRST, new March(member, mob));
+            mob.goalSelector.addGoal(FIRST, new Crew(member, mob));
             mob.targetSelector.addGoal(FIRST, new PickTarget(member, mob));
         }
     }
 
     static void remove(Mob mob)
     {
-        mob.goalSelector.getAvailableGoals().stream().map(goal -> goal.getGoal()).filter(March.class::isInstance).toList().forEach(mob.goalSelector::removeGoal);
+        mob.goalSelector.getAvailableGoals().stream().map(goal -> goal.getGoal()).filter(goal -> goal instanceof March || goal instanceof Crew).toList().forEach(mob.goalSelector::removeGoal);
         mob.targetSelector.getAvailableGoals().stream().map(goal -> goal.getGoal()).filter(PickTarget.class::isInstance).toList().forEach(mob.targetSelector::removeGoal);
     }
 
@@ -54,7 +58,7 @@ final class SquadGoals
         double x = mob.getX() - place.x;
         double z = mob.getZ() - place.z;
         double reach = distance + mob.getBbWidth() / 2;
-        return x * x + z * z <= reach * reach && Math.abs(mob.getY() - place.y) < 3;
+        return x * x + z * z <= reach * reach && Math.abs(mob.getY() - place.y) < Math.max(3, distance);
     }
 
     private static boolean isObeying(Squad.Member member)
@@ -157,6 +161,99 @@ final class SquadGoals
         }
     }
 
+    private static Vec3 nearestEnemy(Squad.Member member)
+    {
+        Mob mob = member.mob;
+        LivingEntity nearest = null;
+        for (LivingEntity enemy : member.squad.enemies)
+            if (enemy.isAlive() && enemy != mob && (nearest == null || mob.distanceToSqr(enemy) < mob.distanceToSqr(nearest)))
+                nearest = enemy;
+        return nearest == null ? null : nearest.position();
+    }
+
+    /** Drives and mans the guns of a mod's vehicle. Its flags keep the mob's own ways of fighting out. */
+    private static final class Crew extends Goal
+    {
+        private final Squad.Member member;
+        private final Mob mob;
+        private Vehicles.Ride ride;
+        private int next;
+        private boolean clear;
+
+        private Crew(Squad.Member member, Mob mob)
+        {
+            this.member = member;
+            this.mob = mob;
+            setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK, Flag.JUMP));
+        }
+
+        @Override
+        public boolean canUse()
+        {
+            return isObeying(member) && member.ride != null && member.ride.hasWork() && mob.isPassenger();
+        }
+
+        @Override
+        public boolean requiresUpdateEveryTick()
+        {
+            return true;
+        }
+
+        @Override
+        public void start()
+        {
+            next = 0;
+            clear = false;
+        }
+
+        @Override
+        public void stop()
+        {
+            // An order holds until the next one, so the last has to be to do nothing.
+            if (ride != null && mob.isPassenger())
+                Vehicles.operate(ride, mob, null, 1, null, false);
+            ride = null;
+        }
+
+        @Override
+        public void tick()
+        {
+            ride = member.ride;
+            Squad.Order order = member.squad.order;
+            LivingEntity target = mob.getTarget() != null && mob.getTarget().isAlive() ? mob.getTarget() : null;
+            Vec3 aim = target == null ? null : target.getBoundingBox().getCenter();
+            if (--next <= 0)
+            {
+                next = AIM_TICKS;
+                clear = target != null && mob.hasLineOfSight(target) && !isAllyBetween(aim);
+            }
+            Vec3 destination = null;
+            if (ride.isDriver())
+                if (order.kind() == Squad.Kind.ATTACK || order.kind() == Squad.Kind.ADVANCE && target != null)
+                    destination = target != null ? aim : nearestEnemy(member);
+                else if (member.post != null && !isNear(mob, member.post, THERE + 1))
+                    destination = member.post;
+            Vehicles.operate(ride, mob, destination, order.speed(), aim, clear && target != null);
+            if (target != null)
+                mob.getLookControl().setLookAt(target);
+        }
+
+        private boolean isAllyBetween(Vec3 aim)
+        {
+            Vec3 eyes = mob.getEyePosition();
+            double reach = eyes.distanceTo(aim) + 8;
+            for (Mob ally : mob.level().getEntitiesOfClass(Mob.class, mob.getBoundingBox().inflate(reach), other -> other != mob && mob.isAlliedTo(other)))
+            {
+                Vehicles.Ride other = Vehicles.of(ally);
+                if (other != null && other.seat().vehicle().equals(ride.seat().vehicle()))
+                    continue;
+                if (ally.getBoundingBox().inflate(other == null ? 0.3 : 1.5).clip(eyes, aim).isPresent())
+                    return true;
+            }
+            return false;
+        }
+    }
+
     private static final class March extends Goal
     {
         private final Squad.Member member;
@@ -175,7 +272,7 @@ final class SquadGoals
         @Override
         public boolean canUse()
         {
-            return isObeying(member) && (mob.getTarget() == null || !mob.getTarget().isAlive());
+            return isObeying(member) && member.ride == null && (mob.getTarget() == null || !mob.getTarget().isAlive());
         }
 
         @Override
@@ -202,7 +299,7 @@ final class SquadGoals
         public void tick()
         {
             Squad.Order order = member.squad.order;
-            Vec3 place = order.kind() == Squad.Kind.ATTACK ? nearestEnemy() : member.post;
+            Vec3 place = order.kind() == Squad.Kind.ATTACK ? nearestEnemy(member) : member.post;
             if (place == null || isNear(mob, place, arrived ? NEARLY : THERE))
             {
                 if (!arrived)
@@ -224,15 +321,6 @@ final class SquadGoals
                 goingTo = place;
                 go(place, order.speed());
             }
-        }
-
-        private Vec3 nearestEnemy()
-        {
-            LivingEntity nearest = null;
-            for (LivingEntity enemy : member.squad.enemies)
-                if (enemy.isAlive() && enemy != mob && (nearest == null || mob.distanceToSqr(enemy) < mob.distanceToSqr(nearest)))
-                    nearest = enemy;
-            return nearest == null ? null : nearest.position();
         }
 
         private void go(Vec3 place, double speed)

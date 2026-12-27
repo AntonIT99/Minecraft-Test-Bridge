@@ -44,7 +44,7 @@ Then ask Claude about the game. It gets these tools:
 | --- | --- | --- |
 | `get_capabilities` | Whether there is a client, and which server | Client, server |
 | `get_state` | World, player and server, plus what mods report | Client, server |
-| `list_extensions` | The state sources and actions mods add | Client |
+| `list_extensions` | The tools, vehicles, state sources and actions mods add | Client |
 | `run_action` | Runs an action a mod provides | Client |
 | `take_picture` | Shows what the player sees, or the world from any point near them | Client |
 | `read_blocks` | The blocks and decorations of a box, or only how many of each | World |
@@ -123,6 +123,17 @@ bridge there.
 - On a dedicated server, a scene plays its actors and cues for everyone there. The camera, subtitles
   and fades exist only in a single-player world for now.
 
+### Other mods
+
+- Mobs of any mod can join a squad or act in a scene without further ado.
+- A mod can add **tools of its own**, which an agent sees next to the ones above, and **vehicles**. A
+  squad member with a `vehicle` and a `crew` spawns as one unit: the first mob drives, the others man
+  the guns, and one of the crew takes over when the driver dies. In a scene a vehicle is an actor
+  that follows its track exactly, while its riders aim and fire.
+- How a vehicle drives and shoots is up to its mod. The bridge only fires with a clear line that no
+  ally stands in.
+- For mod authors: [the extension API](../README.md#the-extension-api).
+
 ### Pictures
 
 `take_picture` moves only the camera, not the player, whose own view changes for about a second. The
@@ -149,7 +160,7 @@ A client and a dedicated server on the same machine need different `port` values
 | `GET /capabilities` | `client`: whether there is a client. `server`: `none`, `integrated` or `dedicated`. |
 | `GET /state` | Client, world and player as in Test Bridge, plus `server`. A missing side is `null`. |
 | `POST /mcp` | The tools above, for agents |
-| `GET /sources`, `POST /action` | As in Test Bridge. Sources and actions run on the client thread, so a dedicated server has neither yet. |
+| `GET /sources`, `POST /action` | As in Test Bridge. Sources and actions run on the client thread, so a dedicated server has neither, only the tools and vehicles of mods. |
 
 ## Safety
 

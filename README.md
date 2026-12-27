@@ -221,7 +221,7 @@ asynchronously. Check the effect with `/state` — which is what state sources a
 
 ## The extension API
 
-Four small types in `dev.testbridge.api`, none of which mentions Minecraft, so the code a consuming
+The types in `dev.testbridge.api` do not mention Minecraft, so the code a consuming
 mod writes against them can be unit-tested without a game.
 
 - **`TestBridge`** — the facade. `registerStateSource(name, source)`, `registerAction(name, action)`
@@ -235,13 +235,34 @@ mod writes against them can be unit-tested without a game.
 - **`BridgeAction`** — `void run(ActionRequest request, StateBuilder result)`, reachable as
   `POST /action?name=...`. For the things a chat command cannot express. If a `/`-command can do
   it, use the command.
+- **`BridgeTool`** — a tool an agent sees next to the built-in ones, registered with
+  `registerTool(tool)`. It has a name, a description and typed parameters; the bridge checks the
+  arguments before the handler runs. `BridgeTool.onServer(...)` runs on the server thread, also on a
+  dedicated server, `BridgeTool.onClient(...)` on the client thread. A tool cannot replace a built-in
+  one: on the same name the built-in one stays and the log says so.
+- **`VehicleProvider`** — makes a mod's vehicles usable in squads and scenes, registered with
+  `registerVehicles(modId, provider)`. The bridge says where to drive, what to aim at and when to
+  fire; seats, steering and guns stay the mod's business. Creatures need no provider: any mob works.
+
+```java
+TestBridge.registerTool(BridgeTool.onServer("mymod_storm", "Starts a sandstorm.")
+    .position("center", "Where it is strongest.").required()
+    .integer("minutes", "Default: 5.", 1, 60)
+    .run((request, result) -> result.put("started", Storms.start(request.position("center"), request.integer("minutes", 5)))));
+```
+
+Register tools and vehicles in common setup, so that they exist on a dedicated server too, and state
+sources and actions in client setup. Test Bridge and PromptBridge carry the same API under two mod
+ids: check for `testbridge` and for `promptbridge` before touching a class that mentions it. The
+example projects under `examples/` show all of this in `ExampleAgentHooks`.
 
 ### Two rules
 
 **State sources and actions run on the client thread.** The bridge hands the call to
 `Minecraft.getInstance().submit(...)` and waits, so reading `Minecraft`, the level and the player
-directly is safe and needs no synchronisation of your own. For the same reason the body must be
-quick and must never block: it runs between two frames.
+directly is safe and needs no synchronisation of your own. Tools for the server and vehicle
+providers run on the server thread instead. For the same reason the body must be
+quick and must never block: it runs between two frames or ticks.
 
 **Report what the game did, not what it was asked to do.** A renderer that remembers the fog
 density it last applied is what makes a rendering change checkable. A source that recomputes the

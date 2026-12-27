@@ -24,6 +24,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
@@ -56,7 +57,7 @@ public final class SceneTools
         "ease":{"enum":["smooth","linear","in","out"],"description":"Default: smooth. linear for moves that do not start or stop within the shot."},\
         "shake":{"type":"number","minimum":0,"maximum":1,"description":"0.2 is a handheld camera, 1 an earthquake."}}}},\
         "actors":{"type":"array","description":"Mobs that exist only during the scene, do only what is written here and cannot be hurt.","items":{"type":"object","additionalProperties":false,"required":["name","entity","position"],"properties":{\
-        "name":{"type":"string"},"entity":{"type":"string","description":"Any mob, also from mods."},\
+        "name":{"type":"string"},"entity":{"type":"string","description":"Any mob, also from mods, or a vehicle of a mod that list_extensions names; vehicles only walk, teleport and look."},\
         "position":%2$s,\
         "facing":{"enum":["north","northeast","east","southeast","south","southwest","west","northwest"],"description":"Default: south."},\
         "equipment":{"type":"object","description":"mainhand, offhand, head, chest, legs, feet: items as in /give. Default: none, so give a skeleton its bow."},\
@@ -65,8 +66,8 @@ public final class SceneTools
         "enter":{"type":"number","description":"Default: 0."},"leave":{"type":"number","description":"Default: at the end."},\
         "actions":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["at","do"],"properties":{\
         "at":{"type":"number"},\
-        "do":{"enum":["walk","teleport","jump","look","say","swing","hurt","die","lie_down","stand_up","threaten","relax","hold","ride","dismount"],"description":"walk: straight from point to point of path, not around obstacles. \
-        look: towards to; without it, ahead. threaten: raised arms or a drawn bow, until relax. die: falls and vanishes within a second; lie_down stays. ride: mounts the actor named in to."},\
+        "do":{"enum":["walk","teleport","jump","look","say","swing","hurt","die","lie_down","stand_up","threaten","relax","hold","ride","dismount","fire","cease_fire"],"description":"walk: straight from point to point of path, not around obstacles. \
+        look: towards to; without it, ahead. threaten: raised arms or a drawn bow, until relax. die: falls and vanishes within a second; lie_down stays. ride: mounts the actor named in to; the first in a vehicle drives, the next man its guns. fire: with the vehicle's weapon at what they look at, until cease_fire; this is real and does damage."},\
         "path":{"type":"array","items":%2$s},\
         "speed":{"type":"number","description":"Blocks per second. Default: 2.5, a walk; 5 is a run."},\
         "duration":{"type":"number","description":"For walk, instead of speed. For say, how long the subtitle stays."},\
@@ -224,7 +225,12 @@ public final class SceneTools
         for (Scene.Actor actor : scene.actors())
         {
             double[] at = {actor.track().at(0).x(), actor.track().at(0).y(), actor.track().at(0).z()};
-            SquadTools.mob(level, actor.mob(), new Vec3(at[0], at[1], at[2]), false);
+            if (Vehicles.find(actor.mob().string("entity")) == null)
+                SquadTools.mob(level, actor.mob(), new Vec3(at[0], at[1], at[2]), false);
+            else
+                for (Scene.Action action : actor.actions())
+                    if (action.act() != Scene.Act.LOOK)
+                        throw new BridgeException(400, actor.name() + " is a vehicle and cannot " + action.act().name().toLowerCase(Locale.ROOT));
             for (Scene.Action action : actor.actions())
                 if (action.act() == Scene.Act.HOLD)
                     SquadTools.item(running, action.slot(), action.target());

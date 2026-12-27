@@ -13,6 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 import dev.testbridge.api.ArrayBuilder;
 import dev.testbridge.api.StateBuilder;
@@ -40,7 +41,7 @@ final class McpEndpoint
     private static final String META = "io.modelcontextprotocol/";
     private static final String BASE64_PREFIX = "=?base64?";
     private static final String BASE64_SUFFIX = "?=";
-    /** The tools only change with the installed jar, but a restart should not leave old ones cached for long. */
+    /** The tools only change with the installed mods, but a restart should not leave old ones cached for long. */
     private static final long CACHE_MILLIS = 60_000L;
 
     /** A building's worth of patterns and positions. */
@@ -57,14 +58,14 @@ final class McpEndpoint
     private final String name;
     private final String version;
     private final String instructions;
-    private final List<McpTool> tools;
+    private final Supplier<List<McpTool>> tools;
 
-    McpEndpoint(String name, String version, String instructions, List<McpTool> tools)
+    McpEndpoint(String name, String version, String instructions, Supplier<List<McpTool>> tools)
     {
         this.name = name;
         this.version = version;
         this.instructions = instructions;
-        this.tools = List.copyOf(tools);
+        this.tools = tools;
     }
 
     void handle(HttpExchange exchange) throws IOException
@@ -212,7 +213,7 @@ final class McpEndpoint
 
     private void listTools(StateBuilder result)
     {
-        result.array("tools", list -> tools.forEach(tool -> list.object(entry ->
+        result.array("tools", list -> tools.get().forEach(tool -> list.object(entry ->
         {
             entry.put("name", tool.name());
             entry.put("title", tool.title());
@@ -226,7 +227,7 @@ final class McpEndpoint
     private Consumer<StateBuilder> callTool(JsonObject params)
     {
         String wanted = string(params, "name");
-        McpTool tool = tools.stream().filter(candidate -> candidate.name().equals(wanted)).findFirst().orElseThrow(() -> new RpcException(200, INVALID_PARAMS, "Unknown tool: " + wanted));
+        McpTool tool = tools.get().stream().filter(candidate -> candidate.name().equals(wanted)).findFirst().orElseThrow(() -> new RpcException(200, INVALID_PARAMS, "Unknown tool: " + wanted));
         JsonObject arguments = object(params, "arguments");
 
         Object text;

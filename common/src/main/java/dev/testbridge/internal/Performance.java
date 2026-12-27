@@ -7,6 +7,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.Pose;
@@ -15,10 +16,13 @@ import net.minecraft.world.phys.Vec3;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+
+import dev.testbridge.api.VehicleProvider;
 
 /**
  * One run of a {@link Scene}, on the server thread: moves the actors and gives the cues. The camera
@@ -31,16 +35,27 @@ final class Performance
     private static final double SECONDS_PER_TICK = 0.05;
     private static final float BODY_TURN = 18;
     private static final float HEAD_TURN = 30;
+    private static final float VEHICLE_TURN = 6;
     private static final double MAX_STEP = 0.35;
     private static final int MAX_PROBLEMS = 20;
 
     private static final class Player
     {
         private final Scene.Actor actor;
+        /** The mob, or the vehicle. */
+        private Entity entity;
+        /** {@code null} for a vehicle. */
         private Mob mob;
+        /** {@code null} for a mob. */
+        private VehicleProvider provider;
         private int done;
         private Scene.Action look;
         private boolean snap = true;
+        private boolean rode;
+        private boolean fires;
+        /** Only kept for vehicles, whose own may be anything after their tick. */
+        private double yaw;
+        private double height;
 
         private Player(Scene.Actor actor)
         {
@@ -59,7 +74,7 @@ final class Performance
     volatile boolean started;
     volatile boolean stopRequested;
     volatile boolean over;
-    private final Map<String, Mob> onStage = new ConcurrentHashMap<>();
+    private final Map<String, Entity> onStage = new ConcurrentHashMap<>();
     private volatile Map<String, Vec3> squadPlaces = Map.of();
 
     private final SquadTools squads;
@@ -190,9 +205,9 @@ final class Performance
     /** Where someone of this name is, for the client too. {@code null} if there is nobody. */
     Vec3 place(String name)
     {
-        Mob mob = onStage.get(name);
-        if (mob != null)
-            return mob.position();
+        Entity entity = onStage.get(name);
+        if (entity != null)
+            return entity.position();
         return absent(name, time);
     }
 
@@ -220,8 +235,8 @@ final class Performance
     /** The network id of an actor, or -1. */
     int id(String name)
     {
-        Mob mob = onStage.get(name);
-        return mob == null ? -1 : mob.getId();
+        Entity entity = onStage.get(name);
+        return entity == null ? -1 : entity.getId();
     }
 
     private void act()
@@ -229,19 +244,21 @@ final class Performance
         for (Player player : players)
         {
             boolean wanted = time >= player.actor.enter() && time < player.actor.leave();
-            if (wanted && player.mob == null && !hasLeft(player))
+            if (wanted && player.entity == null && !hasLeft(player))
                 enter(player);
             else if (!wanted)
                 leave(player);
         }
         // Everyone is there by now, for those who ride on one another.
         for (Player player : players)
-            if (player.mob != null)
+            if (player.entity != null)
             {
                 while (player.done < player.actor.actions().size() && player.actor.actions().get(player.done).at() <= time)
                     act(player, player.actor.actions().get(player.done++));
-                if (player.mob.isRemoved())
+                if (player.entity.isRemoved())
                     leave(player);
+                else if (player.mob == null)
+                    drive(player);
                 else if (!player.mob.isDeadOrDying())
                     move(player);
             }
@@ -257,17 +274,33 @@ final class Performance
         ActorTrack.Place place = player.actor.track().at(time);
         Vec3 position = new Vec3(place.x(), place.y(), place.z());
         level.getChunk(Mth.floor(place.x()) >> 4, Mth.floor(place.z()) >> 4);
+        String id = player.actor.mob().string("entity");
+        player.provider = Vehicles.find(id);
+        if (player.provider != null)
+        {
+            player.height = player.actor.flies() ? position.y : Squad.surface(level, position).y;
+            player.yaw = player.actor.yaw();
+            player.entity = Vehicles.spawn(player.provider, id, level, new Vec3(position.x, player.height, position.z), player.yaw);
+            player.entity.addTag(TAG);
+            player.entity.setInvulnerable(true);
+            player.snap = true;
+            onStage.put(player.actor.name(), player.entity);
+            drive(player);
+            return;
+        }
         Mob mob = SquadTools.mob(level, player.actor.mob(), position, false);
         mob.addTag(TAG);
         // Without a mind of its own it stays on its track, and still walks its legs.
         mob.setNoAi(true);
         mob.setInvulnerable(true);
         player.mob = mob;
+        player.entity = mob;
         player.snap = true;
         move(player);
         if (!level.addFreshEntity(mob))
         {
             player.mob = null;
+            player.entity = null;
             throw new BridgeException(409, "Another mod or the game refused the actor " + player.actor.name());
         }
         onStage.put(player.actor.name(), mob);
@@ -275,18 +308,24 @@ final class Performance
 
     private void leave(Player player)
     {
-        if (player.mob == null)
+        if (player.entity == null)
             return;
         onStage.remove(player.actor.name());
-        player.mob.ejectPassengers();
-        if (!player.mob.isRemoved())
-            player.mob.discard();
+        player.entity.ejectPassengers();
+        if (!player.entity.isRemoved())
+            player.entity.discard();
+        player.entity = null;
         player.mob = null;
     }
 
     private void act(Player player, Scene.Action action)
     {
         Mob mob = player.mob;
+        if (mob == null && action.act() != Scene.Act.LOOK)
+        {
+            problem(player.actor.name() + " is a vehicle and cannot " + action.act().name().toLowerCase(Locale.ROOT));
+            return;
+        }
         switch (action.act())
         {
             case LOOK -> player.look = action.point() == null && action.target() == null ? null : action;
@@ -311,15 +350,54 @@ final class Performance
                 }
             }
             case RIDE -> {
-                Mob mount = onStage.get(action.target());
-                if (mount == null || !mob.startRiding(mount, true))
+                Player mount = players.stream().filter(other -> other.entity != null && other.actor.name().equals(action.target())).findFirst().orElse(null);
+                if (mount == null || !mount(mob, mount))
                     problem(player.actor.name() + " could not mount " + action.target() + " at " + action.at());
             }
             case DISMOUNT -> {
                 mob.stopRiding();
                 player.snap = true;
             }
+            case FIRE -> player.fires = true;
+            case CEASE_FIRE -> player.fires = false;
         }
+    }
+
+    private static boolean mount(Mob mob, Player mount)
+    {
+        if (mount.provider == null)
+            return mob.startRiding(mount.entity, true);
+        int seats = Vehicles.seats(mount.provider, mount.entity);
+        for (int seat = 0; seat < seats; seat++)
+            if (Vehicles.board(mount.provider, mob, mount.entity.getUUID(), seat))
+                return true;
+        return false;
+    }
+
+    private void drive(Player player)
+    {
+        ActorTrack track = player.actor.track();
+        ActorTrack.Place place = track.at(time);
+        boolean snap = player.snap || track.cuts(time - SECONDS_PER_TICK, time);
+        player.snap = false;
+        double ground = player.actor.flies() ? place.y() : Squad.surface(level, new Vec3(place.x(), place.y(), place.z())).y;
+        player.height = snap || player.actor.flies() ? ground : player.height + Mth.clamp(ground - player.height, -MAX_STEP, MAX_STEP);
+        if (snap)
+        {
+            double[] heading = track.heading(time);
+            player.yaw = heading == null ? player.actor.yaw() : yaw(heading[0], heading[1]);
+        }
+        double pitch = 0;
+        if (place.isMoving())
+        {
+            player.yaw = turn((float) player.yaw, yaw(place.directionX(), place.directionZ()), snap ? 360 : VEHICLE_TURN);
+            if (player.actor.flies() && !snap)
+            {
+                ActorTrack.Place before = track.at(time - SECONDS_PER_TICK);
+                pitch = -Math.toDegrees(Math.atan2(place.y() - before.y(), Math.hypot(place.x() - before.x(), place.z() - before.z())));
+            }
+        }
+        Vehicles.pose(player.provider, player.entity, level, new Vec3(place.x(), player.height, place.z()), player.yaw, pitch);
     }
 
     private void move(Player player)
@@ -334,6 +412,9 @@ final class Performance
         mob.setDeltaMovement(Vec3.ZERO);
         // Otherwise clients hear of it only every third tick, and a camera that follows would jerk.
         mob.hasImpulse = true;
+        // Its mount is gone, and it has to get back to its own place.
+        snap |= player.rode && !mob.isPassenger();
+        player.rode = mob.isPassenger();
         if (!mob.isPassenger())
         {
             double height = track.height(time);
@@ -374,6 +455,9 @@ final class Performance
         mob.setYBodyRot(body);
         mob.setYRot(body);
         mob.setYHeadRot(snap ? head : turn(mob.getYHeadRot(), head, HEAD_TURN));
+        Vehicles.Ride ride = Vehicles.of(mob);
+        if (ride != null && ride.hasWork())
+            Vehicles.operate(ride, mob, null, 1, target, player.fires && target != null && started && !still);
         mob.setXRot(snap ? pitch : mob.getXRot() + Mth.clamp(pitch - mob.getXRot(), -HEAD_TURN, HEAD_TURN));
     }
 
@@ -391,7 +475,7 @@ final class Performance
             Vec3 base = shot.follow() == null ? Vec3.ZERO : place(shot.follow());
             return new Vec3(point[0], point[1], point[2]).add(base == null ? Vec3.ZERO : base);
         }
-        Mob other = onStage.get(look.target());
+        Entity other = onStage.get(look.target());
         return other == null ? null : other.getEyePosition();
     }
 

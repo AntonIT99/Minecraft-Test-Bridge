@@ -34,7 +34,7 @@ class McpEndpointTest
             throw new BridgeException(409, "No world is loaded");
         });
         McpTool look = new McpTool("look", "Look", "Shows", McpTool.NO_INPUT, true, arguments -> new McpTool.Picture("A view", new byte[]{1, 2, 3}));
-        McpEndpoint endpoint = new McpEndpoint("Test", "1", "Read this", List.of(echo, busy, look));
+        McpEndpoint endpoint = new McpEndpoint("Test", "1", "Read this", () -> List.of(echo, busy, look));
         server = BridgeServer.start(0, "Test", exchange -> true, Map.of("/mcp", endpoint::handle));
     }
 

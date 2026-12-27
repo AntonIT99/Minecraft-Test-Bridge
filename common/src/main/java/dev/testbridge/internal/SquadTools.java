@@ -43,6 +43,7 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 
 import dev.testbridge.api.StateBuilder;
+import dev.testbridge.api.VehicleProvider;
 
 /** The tools that raise squads and give them orders. */
 final class SquadTools
@@ -51,6 +52,8 @@ final class SquadTools
     /** Beyond this a server spends its whole tick on finding paths. */
     private static final int MAX_ALIVE = 600;
     private static final double MIN_FOLLOW_RANGE = 32;
+    private static final int MAX_VEHICLES_PER_CALL = 32;
+    private static final int MAX_CREW = 16;
 
     private static final String POINT = "{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"minItems\":3,\"maxItems\":3,\"description\":\"%s\"}";
     private static final String NAMES = "{\"type\":\"array\",\"minItems\":1,\"items\":{\"type\":\"string\"},\"description\":\"%s\"}";
@@ -71,7 +74,9 @@ final class SquadTools
         "equipment":{"type":"object","additionalProperties":false,"properties":{"mainhand":{"type":"string"},"offhand":{"type":"string"},"head":{"type":"string"},"chest":{"type":"string"},"legs":{"type":"string"},"feet":{"type":"string"}},"description":"Items as in /give. If given, the mob has only this; otherwise what the game gives it."},\
         "health":{"type":"number","minimum":1,"maximum":1024},\
         "name":{"type":"string","description":"Shown above its head."},\
-        "nbt":{"type":"string","description":"More data as in /summon."}}}},\
+        "nbt":{"type":"string","description":"More data as in /summon."},\
+        "vehicle":{"type":"string","description":"The id of an installed mod's vehicle for them to drive and fight with. list_extensions tells which mods have some. Vehicles are best in a squad of their own."},\
+        "crew":{"type":"integer","minimum":1,"maximum":16,"description":"How many of them share one vehicle: the first drives, the others man its guns. Default: 1."}}}},\
         %s,\
         "drops":{"type":"boolean","description":"Whether they drop loot and equipment. Default: false."},\
         "dimension":{"type":"string","description":"Default: minecraft:overworld. get_state has the player's."}}}"""
@@ -85,7 +90,7 @@ final class SquadTools
         "position":%s,\
         "target":{"type":"string","description":"For follow: a player's or squad's name. For the others whom to fight: squad names separated by commas, or a selector such as @e[type=villager,distance=..50]. Default: every squad of another side. \
         Players are only attacked if this names them; ask them first."},\
-        "engage":{"type":"number","minimum":0,"maximum":64,"description":"How close an enemy has to come to be fought, in blocks. Default: 24 for attack, 16 for advance and hold, 12 for follow, 0 for move."},\
+        "engage":{"type":"number","minimum":0,"maximum":128,"description":"How close an enemy has to come to be fought, in blocks. Default: 24 for attack, 16 for advance and hold, 12 for follow, 0 for move."},\
         "speed":{"type":"number","minimum":0.3,"maximum":2.5,"description":"1 is the mob's own walking speed. Default: 1."},\
         %s}}"""
         .formatted(NAMES.formatted("Who gets the order. Several squads go to places side by side."), POINT.formatted("[x, y, z], for move, advance and hold."),
@@ -136,6 +141,17 @@ final class SquadTools
             default -> throw new IllegalArgumentException(tool);
         });
     }
+
+    /**
+     * What takes one place in the formation.
+     *
+     * @param mobs
+     *            one, or the crew of the vehicle with the driver first
+     * @param vehicle
+     *            its id, or {@code null}
+     */
+    private record Unit(List<Mob> mobs, VehicleProvider provider, String vehicle, double size)
+    {}
 
     /** On the server thread. @return where each squad is */
     Map<String, Vec3> places(MinecraftServer running)
@@ -206,15 +222,30 @@ final class SquadTools
         level.getChunk((int) Math.floor(middle.x) >> 4, (int) Math.floor(middle.z) >> 4);
 
         List<Mob> mobs = new ArrayList<>();
+        List<Unit> units = new ArrayList<>();
         Set<String> harmless = new LinkedHashSet<>();
         for (ToolArguments entry : arguments.objects("members"))
         {
             int count = entry.has("count") ? entry.integer("count", 1, MAX_PER_CALL) : 1;
             if (mobs.size() + count > MAX_PER_CALL)
                 throw new BridgeException(400, "At most " + MAX_PER_CALL + " mobs in one call");
+            String vehicle = entry.string("vehicle", null);
+            int crew = entry.has("crew") ? entry.integer("crew", 1, MAX_CREW) : 1;
+            if (vehicle == null && entry.has("crew"))
+                throw new BridgeException(400, "crew needs a vehicle");
+            VehicleProvider provider = vehicle == null ? null : Vehicles.need(vehicle);
+            double size = provider == null ? 0 : Vehicles.size(provider, vehicle);
             for (int each = 0; each < count; each++)
-                mobs.add(mob(level, entry, middle, arguments.flag("drops", false)));
-            if (!Squad.canFight(mobs.get(mobs.size() - 1)))
+            {
+                Mob mob = mob(level, entry, middle, arguments.flag("drops", false));
+                mobs.add(mob);
+                if (each % crew == 0)
+                    units.add(new Unit(new ArrayList<>(), provider, vehicle, provider == null ? mob.getBbWidth() : size));
+                units.get(units.size() - 1).mobs().add(mob);
+            }
+            if (units.stream().filter(unit -> unit.vehicle() != null).count() > MAX_VEHICLES_PER_CALL)
+                throw new BridgeException(400, "At most " + MAX_VEHICLES_PER_CALL + " vehicles in one call");
+            if (vehicle == null && !Squad.canFight(mobs.get(mobs.size() - 1)))
                 harmless.add(entry.string("entity"));
         }
         int alive = all.byName.values().stream().mapToInt(each -> each.members.size()).sum();
@@ -223,14 +254,14 @@ final class SquadTools
 
         Vec3 facing = facing(arguments, new Vec3(0, 0, 1));
         Formation formation = formation(arguments, Formation.BLOCK);
-        double spacing = spacing(arguments, mobs);
+        double spacing = spacing(arguments, units);
         Squad.Order hold = new Squad.Order(Squad.Kind.HOLD, middle, 16, null, null, formation, spacing, facing, 1, null);
         boolean isNew = squad == null;
         if (isNew)
             squad = new Squad(name, side, level, hold);
 
-        mobs.sort(Comparator.comparing(mob -> mob instanceof RangedAttackMob));
-        double[][] slots = formation.slots(mobs.size(), spacing);
+        units.sort(Comparator.comparing(unit -> unit.vehicle() == null && unit.mobs().get(0) instanceof RangedAttackMob));
+        double[][] slots = formation.slots(units.size(), spacing);
         List<String> notPlaced = new ArrayList<>();
         if (isNew && known != null)
             all.remove(known);
@@ -239,8 +270,14 @@ final class SquadTools
             team.setColor(color);
         for (int index = 0; index < slots.length; index++)
         {
-            Mob mob = mobs.get(index);
+            Unit unit = units.get(index);
+            Mob mob = unit.mobs().get(0);
             Vec3 slot = Squad.at(middle, facing, slots[index]);
+            if (unit.vehicle() != null)
+            {
+                crew(all, squad, unit, slot, facing, team, notPlaced);
+                continue;
+            }
             Vec3 place = place(level, mob, slot);
             if (place == null)
             {
@@ -262,6 +299,7 @@ final class SquadTools
         }
         if (squad.members.isEmpty())
         {
+            all.remove(squad);
             all.dropTeams();
             throw new BridgeException(409, "Nobody could be put there. " + notPlaced.get(0));
         }
@@ -272,6 +310,46 @@ final class SquadTools
             squad.form(squad.order.position(), squad.order.facing());
         all.update();
         return report(all, List.of(squad), notPlaced, harmless);
+    }
+
+    /** Puts a vehicle there with its crew. */
+    private static void crew(Squads all, Squad squad, Unit unit, Vec3 slot, Vec3 facing, PlayerTeam team, List<String> notPlaced)
+    {
+        ServerLevel level = squad.level;
+        level.getChunk((int) Math.floor(slot.x) >> 4, (int) Math.floor(slot.z) >> 4);
+        Vec3 place = Squad.surface(level, slot);
+        Entity vehicle;
+        try
+        {
+            vehicle = Vehicles.spawn(unit.provider(), unit.vehicle(), level, place, Math.toDegrees(Math.atan2(-facing.x, facing.z)));
+        }
+        catch (BridgeException failure)
+        {
+            notPlaced.add(failure.getMessage());
+            return;
+        }
+        all.add(squad, vehicle);
+        int seats = Vehicles.seats(unit.provider(), vehicle);
+        for (int seat = 0; seat < unit.mobs().size(); seat++)
+        {
+            Mob mob = unit.mobs().get(seat);
+            if (seat >= seats)
+            {
+                notPlaced.add(unit.mobs().size() - seat + " of a crew: " + unit.vehicle() + " has " + seats + " seats");
+                return;
+            }
+            mob.moveTo(vehicle.getX(), vehicle.getY(), vehicle.getZ(), vehicle.getYRot(), 0);
+            level.getServer().getScoreboard().addPlayerToTeam(mob.getScoreboardName(), team);
+            if (!level.addFreshEntity(mob) || !Vehicles.board(unit.provider(), mob, vehicle.getUUID(), seat))
+            {
+                mob.discard();
+                level.getServer().getScoreboard().removePlayerFromTeam(mob.getScoreboardName());
+                notPlaced.add(EntityType.getKey(mob.getType()) + ": could not take seat " + seat + " of " + unit.vehicle());
+                continue;
+            }
+            all.add(squad, mob);
+            squad.members.get(squad.members.size() - 1).post = place;
+        }
     }
 
     static Mob mob(ServerLevel level, ToolArguments entry, Vec3 middle, boolean drops)
@@ -416,7 +494,7 @@ final class SquadTools
         boolean goes = kind == Squad.Kind.MOVE || kind == Squad.Kind.ADVANCE;
         if (goes && !arguments.has("position"))
             throw new BridgeException(400, kind.name().toLowerCase(Locale.ROOT) + " needs a position");
-        double engage = arguments.has("engage") ? arguments.number("engage", 0, 64) : switch (kind)
+        double engage = arguments.has("engage") ? arguments.number("engage", 0, 128) : switch (kind)
         {
             case ATTACK -> 24;
             case ADVANCE, HOLD -> 16;
@@ -452,7 +530,7 @@ final class SquadTools
             formations[index] = formation(arguments, squad.order.formation());
             spacings[index] = arguments.has("spacing") ? arguments.number("spacing", 0.5, 16) : Math.max(squad.order.spacing(), 0.5);
             double most = 0;
-            for (double[] slot : formations[index].slots(Math.max(1, squad.present().size()), spacings[index]))
+            for (double[] slot : formations[index].slots((int) Math.max(1, squad.members.stream().filter(Squad.Member::hasPlace).count()), spacings[index]))
                 most = Math.max(most, Math.abs(slot[0]));
             widths[index] = 2 * most + 2 * spacings[index];
             total += widths[index];
@@ -547,9 +625,9 @@ final class SquadTools
         }
     }
 
-    private static double spacing(ToolArguments arguments, List<Mob> mobs)
+    private static double spacing(ToolArguments arguments, List<Unit> units)
     {
-        return arguments.has("spacing") ? arguments.number("spacing", 0.5, 16) : 1 + mobs.stream().mapToDouble(Mob::getBbWidth).max().orElse(0.6);
+        return arguments.has("spacing") ? arguments.number("spacing", 0.5, 16) : 1 + units.stream().mapToDouble(Unit::size).max().orElse(0.6);
     }
 
     private static Vec3 facing(ToolArguments arguments, Vec3 fallback)

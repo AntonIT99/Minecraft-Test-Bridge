@@ -60,7 +60,7 @@ record Scene(String name, String dimension, double duration, boolean letterbox, 
 
     enum Act
     {
-        LOOK, SWING, HURT, DIE, LIE_DOWN, STAND_UP, THREATEN, RELAX, HOLD, RIDE, DISMOUNT
+        LOOK, SWING, HURT, DIE, LIE_DOWN, STAND_UP, THREATEN, RELAX, HOLD, RIDE, DISMOUNT, FIRE, CEASE_FIRE
     }
 
     /**
@@ -74,7 +74,7 @@ record Scene(String name, String dimension, double duration, boolean letterbox, 
 
     /**
      * @param mob
-     *            what {@code spawn_squad} takes for one member
+     *            what {@code spawn_squad} takes for one member, or only the id of a mod's vehicle as entity
      */
     record Actor(String name, ToolArguments mob, double enter, double leave, double yaw, boolean flies, ActorTrack track, List<Action> actions)
     {}
@@ -254,8 +254,10 @@ record Scene(String name, String dimension, double duration, boolean letterbox, 
                 case "look" -> actions.add(new Action(at, Act.LOOK, action.has("to") && nameOrNull(action, "to") == null ? action.point("to") : null, nameOrNull(action, "to"), null));
                 case "ride" -> actions.add(new Action(at, Act.RIDE, null, action.string("to"), null));
                 case "hold" -> actions.add(new Action(at, Act.HOLD, null, action.string("item"), choice(action, "slot", "mainhand", "offhand", "head", "chest", "legs", "feet")));
-                case "swing", "hurt", "die", "lie_down", "stand_up", "threaten", "relax", "dismount" -> actions.add(new Action(at, Act.valueOf(kind.toUpperCase(Locale.ROOT)), null, null, null));
-                default -> throw ToolArguments.wrong("do", "walk, teleport, jump, look, say, swing, hurt, die, lie_down, stand_up, threaten, relax, hold, ride or dismount, not " + kind);
+                case "swing", "hurt", "die", "lie_down", "stand_up", "threaten", "relax", "dismount", "fire", "cease_fire" ->
+                    actions.add(new Action(at, Act.valueOf(kind.toUpperCase(Locale.ROOT)), null, null, null));
+                default ->
+                    throw ToolArguments.wrong("do", "walk, teleport, jump, look, say, swing, hurt, die, lie_down, stand_up, threaten, relax, hold, ride, dismount, fire or cease_fire, not " + kind);
             }
         }
         int direction = COMPASS.indexOf(entry.string("facing", "south"));
