@@ -229,7 +229,7 @@ final class McpEndpoint
         McpTool tool = tools.stream().filter(candidate -> candidate.name().equals(wanted)).findFirst().orElseThrow(() -> new RpcException(200, INVALID_PARAMS, "Unknown tool: " + wanted));
         JsonObject arguments = object(params, "arguments");
 
-        String text;
+        Object text;
         boolean failed = false;
         try
         {
@@ -254,15 +254,26 @@ final class McpEndpoint
             throw new RpcException(200, INTERNAL_ERROR, failure.getClass().getSimpleName() + ": " + failure.getMessage());
         }
 
-        String answer = text;
+        McpTool.Picture picture = text instanceof McpTool.Picture taken ? taken : null;
+        String answer = picture == null ? String.valueOf(text) : picture.text();
         boolean isError = failed;
         return result ->
         {
-            result.array("content", content -> content.object(part ->
+            result.array("content", content ->
             {
-                part.put("type", "text");
-                part.put("text", answer);
-            }));
+                content.object(part ->
+                {
+                    part.put("type", "text");
+                    part.put("text", answer);
+                });
+                if (picture != null)
+                    content.object(part ->
+                    {
+                        part.put("type", "image");
+                        part.put("data", Base64.getEncoder().encodeToString(picture.png()));
+                        part.put("mimeType", "image/png");
+                    });
+            });
             result.put("isError", isError);
         };
     }

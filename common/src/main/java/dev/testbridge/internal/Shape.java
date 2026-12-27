@@ -103,6 +103,58 @@ record Shape(int minX, int minY, int minZ, int maxX, int maxY, int maxZ, Cells c
         });
     }
 
+    Shape moved(int x, int y, int z)
+    {
+        return new Shape(minX + x, minY + y, minZ + z, maxX + x, maxY + y, maxZ + z, (cellX, cellY, cellZ) -> cells.at(cellX - x, cellY - y, cellZ - z));
+    }
+
+    /**
+     * Mirrors, then turns clockwise as seen from above, which is the order Minecraft uses. The
+     * lowest corner stays where it is.
+     */
+    Shape turned(boolean flipX, boolean flipZ, int quarters)
+    {
+        int width = maxX - minX;
+        int depth = maxZ - minZ;
+        boolean sideways = quarters % 2 != 0;
+        return new Shape(minX, minY, minZ, minX + (sideways ? depth : width), maxY, minZ + (sideways ? width : depth), (x, y, z) ->
+        {
+            int right = x - minX;
+            int down = z - minZ;
+            int fromX = switch (quarters)
+            {
+                case 1 -> down;
+                case 2 -> width - right;
+                case 3 -> width - down;
+                default -> right;
+            };
+            int fromZ = switch (quarters)
+            {
+                case 1 -> depth - right;
+                case 2 -> depth - down;
+                case 3 -> right;
+                default -> down;
+            };
+            return cells.at(minX + (flipX ? width - fromX : fromX), y, minZ + (flipZ ? depth - fromZ : fromZ));
+        });
+    }
+
+    /** Where {@link #turned} takes a point, relative to the lowest corner. */
+    double[] turnPoint(double x, double z, boolean flipX, boolean flipZ, int quarters)
+    {
+        double width = maxX - minX + 1;
+        double depth = maxZ - minZ + 1;
+        double fromX = flipX ? width - (x - minX) : x - minX;
+        double fromZ = flipZ ? depth - (z - minZ) : z - minZ;
+        return switch (quarters)
+        {
+            case 1 -> new double[]{depth - fromZ, fromX};
+            case 2 -> new double[]{width - fromX, depth - fromZ};
+            case 3 -> new double[]{fromZ, width - fromX};
+            default -> new double[]{fromX, fromZ};
+        };
+    }
+
     int at(int x, int y, int z)
     {
         return x < minX || x > maxX || y < minY || y > maxY || z < minZ || z > maxZ ? EMPTY : cells.at(x, y, z);

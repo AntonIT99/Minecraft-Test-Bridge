@@ -7,11 +7,18 @@ code is where it goes.
    see typed tools. Only tools that work on that side are offered.
 2. **Build, inspect, undo. Done.** Read a region, place blocks and shapes, run commands and get their
    output. Edits run through a queue spread over ticks, with progress, cancel, limits and undo.
-3. **See the result.** Screenshots and a movable camera on the client.
+3. **See the result. Done.** Pictures from any point near the player, and what a human builder has:
+   free patterns, copies that are turned or mirrored, paintings, item frames and other decorations.
 4. **Entities and squads.** Spawn, equip and group entities; give orders such as move, hold and
    attack that the mod carries out by itself.
 5. **Extension API.** Other mods register their own tools: vehicles, factions, creatures.
 6. **Scenes.** Camera paths, actors and cues on a timeline that can be saved and replayed.
 7. **Both sides together.** A client and a dedicated server that both have the mod cooperate, with
    permissions deciding who may do what.
-8. **More versions**, 26 and later.
+8. **A client for the agent.** On a server or LAN world, the agent starts a client of its own for a
+   long task, so the player's view stays theirs. It asks first, and asks on which computer. It needs a
+   second Minecraft account (one account cannot be in a world twice), a game folder and a port of its
+   own, and on another computer a way to start the game there and an SSH tunnel to the bridge, which
+   stays loopback only. Building alone does not need this where the server or LAN host has the mod;
+   seeing the result does.
+9. **More versions**, 26 and later.

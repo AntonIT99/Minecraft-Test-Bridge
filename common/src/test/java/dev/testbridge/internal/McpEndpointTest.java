@@ -33,7 +33,8 @@ class McpEndpointTest
         {
             throw new BridgeException(409, "No world is loaded");
         });
-        McpEndpoint endpoint = new McpEndpoint("Test", "1", "Read this", List.of(echo, busy));
+        McpTool look = new McpTool("look", "Look", "Shows", McpTool.NO_INPUT, true, arguments -> new McpTool.Picture("A view", new byte[]{1, 2, 3}));
+        McpEndpoint endpoint = new McpEndpoint("Test", "1", "Read this", List.of(echo, busy, look));
         server = BridgeServer.start(0, "Test", exchange -> true, Map.of("/mcp", endpoint::handle));
     }
 
@@ -51,12 +52,23 @@ class McpEndpointTest
         assertEquals("2026-07-28", discovered.getAsJsonArray("supportedVersions").get(0).getAsString());
 
         JsonObject listed = result(modern("tools/list", null, META));
-        assertEquals(2, listed.getAsJsonArray("tools").size());
+        assertEquals(3, listed.getAsJsonArray("tools").size());
         assertTrue(listed.has("ttlMs") && listed.has("cacheScope"));
 
         JsonObject called = result(modern("tools/call", "echo", META + ",\"name\":\"echo\",\"arguments\":{\"text\":\"a \\\"b\\\"\"}"));
         assertEquals("a \"b\"", text(called));
         assertFalse(called.get("isError").getAsBoolean());
+    }
+
+    @Test
+    void picturesFollowTheirText() throws Exception
+    {
+        JsonObject called = result(modern("tools/call", "look", META + ",\"name\":\"look\""));
+        assertEquals("A view", text(called));
+        JsonObject image = called.getAsJsonArray("content").get(1).getAsJsonObject();
+        assertEquals("image", image.get("type").getAsString());
+        assertEquals("image/png", image.get("mimeType").getAsString());
+        assertEquals("AQID", image.get("data").getAsString());
     }
 
     @Test
@@ -70,7 +82,7 @@ class McpEndpointTest
         assertEquals(202, notified.statusCode());
         assertEquals("", notified.body());
 
-        assertEquals(2, result(post(rpc("tools/list", ""), VERSION, "2025-06-18")).getAsJsonArray("tools").size());
+        assertEquals(3, result(post(rpc("tools/list", ""), VERSION, "2025-06-18")).getAsJsonArray("tools").size());
         assertEquals("hi", text(result(post(rpc("tools/call", "\"name\":\"echo\",\"arguments\":{\"text\":\"hi\"}"), VERSION, "2025-06-18"))));
         assertTrue(result(post(rpc("ping", ""), VERSION, "2025-06-18")).entrySet().isEmpty());
     }

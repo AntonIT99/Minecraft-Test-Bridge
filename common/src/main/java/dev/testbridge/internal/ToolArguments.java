@@ -54,6 +54,22 @@ record ToolArguments(JsonObject json)
         return integers(required(key), key, 3);
     }
 
+    double[] point(String key)
+    {
+        JsonArray array = array(key);
+        double[] point = new double[3];
+        if (array.size() != 3)
+            throw wrong(key, "three numbers in an array");
+        for (int index = 0; index < 3; index++)
+        {
+            JsonElement value = array.get(index);
+            if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber() || !(Math.abs(value.getAsDouble()) <= MAX_COORDINATE))
+                throw wrong(key, "three numbers in an array");
+            point[index] = value.getAsDouble();
+        }
+        return point;
+    }
+
     int[] integers(String key, int length)
     {
         return integers(required(key), key, length);

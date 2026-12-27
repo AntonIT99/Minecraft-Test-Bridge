@@ -4,6 +4,7 @@ import net.minecraft.commands.arguments.blocks.BlockStateParser;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
@@ -36,6 +37,8 @@ final class AreaReader extends WorldJob
     private final int depth;
     private final int total;
     private int next;
+    /** Only those already loaded; nothing waits for them here. */
+    private List<Entity> decorations = List.of();
 
     /**
      * @param box
@@ -78,8 +81,10 @@ final class AreaReader extends WorldJob
                 cells[next] = index;
             next++;
             if (!timeLeft(deadline))
-                return next >= total;
+                return false;
         }
+        if (mode == Mode.BLOCKS)
+            decorations = Decorations.in(level, box);
         return true;
     }
 
@@ -110,6 +115,8 @@ final class AreaReader extends WorldJob
             json.array("blocks", rows -> IntStream.range(0, depth).forEach(row -> rows.add(row(cells, row))));
             return;
         }
+        if (!decorations.isEmpty())
+            json.array("decorations", list -> decorations.forEach(entity -> list.object(entry -> Decorations.write(entity, entry))));
         json.array("layers", layers -> IntStream.rangeClosed(box.minY(), box.maxY()).forEach(y -> layers.object(layer ->
         {
             int first = (y - box.minY()) * depth;

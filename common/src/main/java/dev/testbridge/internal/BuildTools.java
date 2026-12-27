@@ -5,13 +5,19 @@ import com.google.gson.JsonObject;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 
 import net.minecraft.commands.arguments.blocks.BlockStateParser;
+import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.TagParser;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.Rotation;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayDeque;
@@ -56,12 +62,17 @@ final class BuildTools
         "to":{"type":"array","items":{"type":"integer"},"minItems":2,"maxItems":2,"description":"The opposite corner, included."},%s}}""".formatted(DIMENSION);
 
     private static final String PLACE_SCHEMA = """
-        {"type":"object","additionalProperties":false,"required":["shapes"],"properties":{\
-        "shapes":{"type":"array","minItems":1,"description":"Placed in order; later ones overwrite earlier ones.","items":{\
+        {"type":"object","additionalProperties":false,"properties":{\
+        "origin":%s,\
+        "shapes":{"type":"array","description":"Placed in order; later ones overwrite earlier ones.","items":{\
         "type":"object","additionalProperties":false,"required":["shape"],"properties":{\
-        "shape":{"enum":["box","sphere","cylinder","line","blocks","pattern"],"description":"box: from, to. sphere: center, radius. cylinder: upright, center (of its bottom layer), radius, height. line: from, to. blocks: positions. pattern: from (lowest, north-west corner), palette, layers."},\
+        "shape":{"enum":["box","sphere","cylinder","line","blocks","pattern","copy"],"description":"box: from, to. sphere: center, radius. cylinder: upright, center (of its bottom layer), radius, height. line: from, to. blocks: positions. pattern: from (lowest, north-west corner), palette, layers. copy: from and to of what is there, and target, the lowest, north-west corner of the copy; decorations come along."},\
         "block":{"type":"string","description":"As in /setblock: minecraft:oak_stairs[facing=east,half=top], optionally followed by {nbt}. minecraft:air clears. Not used by pattern."},\
-        "from":%s,"to":%s,"center":%s,\
+        "from":%s,"to":%s,"center":%s,"target":%s,\
+        "rotate":{"enum":[0,90,180,270],"description":"For pattern and copy: degrees clockwise, seen from above. Stairs, doors and the like turn too."},\
+        "mirror":{"enum":["x","z"],"description":"For pattern and copy: x swaps east and west, z swaps north and south. Happens before rotate."},\
+        "copy_air":{"type":"boolean","description":"For copy: also copy air, clearing what is there. Default: false."},\
+        "repeat":{"type":"object","additionalProperties":false,"required":["times","step"],"properties":{"times":{"type":"integer","minimum":1,"maximum":256},"step":%s},"description":"Places the shape this many times, each step further: a row of windows, a flight of stairs."},\
         "radius":{"type":"integer","minimum":0,"maximum":128},\
         "height":{"type":"integer","minimum":1},\
         "fill":{"enum":["solid","hollow","walls"],"description":"For box, sphere and cylinder. hollow: only the outer skin; what is inside stays. walls: only the sides. Default: solid."},\
@@ -69,8 +80,17 @@ final class BuildTools
         "palette":{"type":"object","additionalProperties":{"type":"string"},"description":"One character to a block each. A space leaves what is there."},\
         "layers":{"type":"array","items":{"type":"array","items":{"type":"string"}},"description":"Bottom to top. Each layer is a list of rows from north to south (z up), each row a string from west to east (x up)."},\
         "only_replace":{"type":"array","items":{"type":"string"},"description":"Only overwrite these blocks, such as minecraft:air."}}}},\
+        "entities":{"type":"array","description":"Placed after the blocks, and undone with them.","items":{"type":"object","additionalProperties":false,"required":["entity","position"],"properties":{\
+        "entity":{"type":"string","description":"minecraft:painting, minecraft:item_frame, minecraft:armor_stand, minecraft:block_display, minecraft:cat, ..."},\
+        "position":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3,"description":"For paintings and item frames the block they are in, in front of the wall. Otherwise exact; x.5 is the middle of a block."},\
+        "facing":{"enum":["north","south","west","east","up","down"],"description":"Where it looks: away from the wall."},\
+        "item":{"type":"string","description":"For item frames: the item in it."},\
+        "nbt":{"type":"string","description":"More data as in /summon, such as {variant:\\"minecraft:kebab\\"} for a painting."}}}},\
+        "remove_decorations":{"type":"object","additionalProperties":false,"required":["from","to"],"properties":{"from":%s,"to":%s},"description":"First removes the paintings, item frames, armor stands and displays in this box. Do this before rebuilding a wall they hang on."},\
         "connect":{"type":"boolean","description":"Join fences, walls, panes and stairs with their neighbours. Default: true. Set false to keep the states exactly as given."},%s}}"""
-        .formatted(POSITION.formatted("[x, y, z]"), POSITION.formatted("[x, y, z], included"), POSITION.formatted("[x, y, z]"), DIMENSION);
+        .formatted(POSITION.formatted("Added to every position in this call, so a design can use small numbers and be moved. Default: [0, 0, 0]."), POSITION.formatted("[x, y, z]"),
+            POSITION.formatted("[x, y, z], included"), POSITION.formatted("[x, y, z]"), POSITION.formatted("[x, y, z]"), POSITION.formatted("[x, y, z]"), POSITION.formatted("[x, y, z]"),
+            POSITION.formatted("[x, y, z], included"), DIMENSION);
 
     private static final String CANCEL_SCHEMA = "{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"edit\"],\"properties\":{\"edit\":{\"type\":\"integer\"}}}";
 
@@ -96,7 +116,7 @@ final class BuildTools
                 "Reads the height (y of the highest block) and that block for each column, in the same format as read_blocks. Use it to find the ground before building. Up to 32768 columns.",
                 SURFACE_SCHEMA, true, arguments -> readSurface(new ToolArguments(arguments))),
             new McpTool("place_blocks", "Build",
-                "Places blocks as shapes and patterns. One call is one edit, and undo_edit takes back whole edits, so group what belongs together. "
+                "Builds anything block by block: any block in any state, in patterns you draw, plus shapes for the plain parts, copies, and entities such as paintings. One call is one edit, and undo_edit takes back whole edits, so group what belongs together. "
                     + "Up to 1000000 blocks per call. A large edit goes on in the background; get_edits has its progress. "
                     + "Undo does not cover what the game does afterwards by itself, such as water spreading or sand falling. Leaves need persistent=true or they decay.",
                 PLACE_SCHEMA, false, arguments -> place(new ToolArguments(arguments))),
@@ -159,21 +179,43 @@ final class BuildTools
         Map<String, BlockEdit.Placement> parsed = new HashMap<>();
         List<BlockEdit.Part> parts = new ArrayList<>();
         long volume = 0;
-        for (ToolArguments entry : arguments.objects("shapes"))
+        int[] origin = arguments.has("origin") ? arguments.position("origin") : new int[3];
+        for (ToolArguments entry : arguments.has("shapes") ? arguments.objects("shapes") : List.<ToolArguments>of())
         {
-            for (BlockEdit.Part part : parts(entry, parsed))
+            int times = 1;
+            int[] step = new int[3];
+            if (entry.has("repeat"))
             {
-                checkSize(part.shape(), MAX_CELLS);
-                volume += part.shape().volume();
-                if (volume > MAX_CELLS)
-                    throw new BridgeException(400, "One edit may cover at most " + MAX_CELLS + " blocks; split it");
-                parts.add(part);
+                ToolArguments repeat = new ToolArguments(entry.object("repeat"));
+                times = repeat.integer("times", 1, 256);
+                step = repeat.position("step");
             }
+            List<BlockEdit.Part> once = parts(entry, parsed, origin);
+            for (int time = 0; time < times; time++)
+                for (BlockEdit.Part part : once)
+                {
+                    checkSize(part.shape(), MAX_CELLS);
+                    volume += part.shape().volume();
+                    if (volume > MAX_CELLS)
+                        throw new BridgeException(400, "One edit may cover at most " + MAX_CELLS + " blocks; split it");
+                    Shape shape = part.shape().moved(origin[0] + time * step[0], origin[1] + time * step[1], origin[2] + time * step[2]);
+                    parts.add(new BlockEdit.Part(shape, part.blocks(), part.replaces(), part.copy()));
+                }
         }
-        if (parts.isEmpty())
+        List<CompoundTag> entities = new ArrayList<>();
+        for (ToolArguments entry : arguments.has("entities") ? arguments.objects("entities") : List.<ToolArguments>of())
+            entities.add(entity(entry, origin));
+        Shape clear = null;
+        if (arguments.has("remove_decorations"))
+        {
+            ToolArguments box = new ToolArguments(arguments.object("remove_decorations"));
+            clear = Shape.box(box.position("from"), box.position("to")).moved(origin[0], origin[1], origin[2]);
+            checkChunks(clear);
+        }
+        if (parts.isEmpty() && entities.isEmpty() && clear == null)
             throw new BridgeException(400, "Nothing to place");
 
-        BlockEdit edit = new BlockEdit(nextId++, running, level.dimension(), parts, arguments.flag("connect", true));
+        BlockEdit edit = new BlockEdit(nextId++, running, level.dimension(), parts, arguments.flag("connect", true), entities, clear);
         edits.addFirst(edit);
         forgetOldEdits();
         jobs.submit(edit);
@@ -181,7 +223,7 @@ final class BuildTools
         return JsonWriter.document(edit::write);
     }
 
-    private static List<BlockEdit.Part> parts(ToolArguments entry, Map<String, BlockEdit.Placement> parsed)
+    private static List<BlockEdit.Part> parts(ToolArguments entry, Map<String, BlockEdit.Placement> parsed, int[] origin)
     {
         String kind = entry.string("shape");
         Set<Block> replaces = null;
@@ -193,6 +235,8 @@ final class BuildTools
         }
         if (kind.equals("pattern"))
             return List.of(pattern(entry, parsed, replaces));
+        if (kind.equals("copy"))
+            return List.of(copy(entry, replaces, origin));
 
         List<BlockEdit.Placement> block = List.of(placement(entry.string("block"), parsed));
         List<Shape> shapes = switch (kind)
@@ -208,7 +252,7 @@ final class BuildTools
             default -> throw new BridgeException(400, "No such shape: " + kind);
         };
         Set<Block> only = replaces;
-        return shapes.stream().map(shape -> new BlockEdit.Part(shape, block, only)).toList();
+        return shapes.stream().map(shape -> new BlockEdit.Part(shape, block, only, null)).toList();
     }
 
     private static void checkSide(int[] from, int[] to)
@@ -261,7 +305,91 @@ final class BuildTools
         }
         if (layers.isEmpty())
             throw new BridgeException(400, "layers is empty");
-        return new BlockEdit.Part(Shape.pattern(entry.position("from"), layers.toArray(int[][][]::new)), blocks, replaces);
+        Mirror mirror = mirror(entry);
+        Rotation rotation = rotation(entry);
+        List<BlockEdit.Placement> turned = blocks.stream().map(block -> new BlockEdit.Placement(block.state().mirror(mirror).rotate(rotation), block.tag())).toList();
+        return new BlockEdit.Part(turn(Shape.pattern(entry.position("from"), layers.toArray(int[][][]::new)), mirror, rotation), turned, replaces, null);
+    }
+
+    private static BlockEdit.Part copy(ToolArguments entry, Set<Block> replaces, int[] origin)
+    {
+        Mirror mirror = mirror(entry);
+        Rotation rotation = rotation(entry);
+        Shape local = Shape.box(entry.position("from"), entry.position("to"));
+        checkSize(local, MAX_CELLS);
+        checkChunks(local);
+        int[] target = entry.position("target");
+        BlockEdit.Copy whole = new BlockEdit.Copy(local, mirror, rotation, false);
+        Shape shape = turn(new Shape(local.minX(), local.minY(), local.minZ(), local.maxX(), local.maxY(), local.maxZ(), whole::index), mirror, rotation).moved(target[0] - local.minX(),
+            target[1] - local.minY(), target[2] - local.minZ());
+        Shape source = local.moved(origin[0], origin[1], origin[2]);
+        return new BlockEdit.Part(shape, List.of(), replaces, new BlockEdit.Copy(source, mirror, rotation, entry.flag("copy_air", false)));
+    }
+
+    private static Shape turn(Shape shape, Mirror mirror, Rotation rotation)
+    {
+        return shape.turned(mirror == Mirror.FRONT_BACK, mirror == Mirror.LEFT_RIGHT, rotation.ordinal());
+    }
+
+    private static Mirror mirror(ToolArguments entry)
+    {
+        return switch (entry.string("mirror", "none"))
+        {
+            case "none" -> Mirror.NONE;
+            case "x" -> Mirror.FRONT_BACK;
+            case "z" -> Mirror.LEFT_RIGHT;
+            default -> throw ToolArguments.wrong("mirror", "x or z");
+        };
+    }
+
+    private static Rotation rotation(ToolArguments entry)
+    {
+        int degrees = entry.has("rotate") ? entry.integer("rotate", 0, 270) : 0;
+        if (degrees % 90 != 0)
+            throw ToolArguments.wrong("rotate", "0, 90, 180 or 270");
+        return Rotation.values()[degrees / 90];
+    }
+
+    /** Where entities are involved, all chunks have to be loaded at once. */
+    private static void checkChunks(Shape box)
+    {
+        if (Math.max(box.maxX() - box.minX(), box.maxZ() - box.minZ()) >= 256)
+            throw new BridgeException(400, "A box to copy or to remove decorations from may be at most 256 blocks wide");
+    }
+
+    private static CompoundTag entity(ToolArguments entry, int[] origin)
+    {
+        String name = entry.string("entity");
+        EntityType<?> type = EntityType.byString(name).filter(EntityType::canSummon).orElseThrow(() -> new BridgeException(400, "Not an entity that can be placed: " + name));
+        CompoundTag tag;
+        try
+        {
+            tag = TagParser.parseTag(entry.string("nbt", "{}"));
+        }
+        catch (CommandSyntaxException failure)
+        {
+            throw new BridgeException(400, "Cannot read the nbt of " + name + ": " + failure.getMessage());
+        }
+        tag.putString("id", EntityType.getKey(type).toString());
+        double[] position = entry.point("position");
+        Decorations.place(tag, position[0] + origin[0], position[1] + origin[1], position[2] + origin[2]);
+        if (entry.has("facing"))
+        {
+            Direction facing = Direction.byName(entry.string("facing"));
+            if (facing == null)
+                throw ToolArguments.wrong("facing", "north, south, west, east, up or down");
+            Decorations.face(tag, facing);
+        }
+        if (entry.has("item"))
+        {
+            CompoundTag item = new CompoundTag();
+            item.putString("id", entry.string("item"));
+            // 1.20.1 reads the first, 1.21.1 the second.
+            item.putByte("Count", (byte) 1);
+            item.putInt("count", 1);
+            tag.put("Item", item);
+        }
+        return tag;
     }
 
     private static BlockEdit.Placement placement(String text, Map<String, BlockEdit.Placement> parsed)

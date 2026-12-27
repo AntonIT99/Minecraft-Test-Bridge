@@ -118,6 +118,51 @@ Assert-Equal $true ([bool] ($chest.output -match 'minecraft:diamond')) 'chest co
 Assert-Equal 'undone' (Invoke-Tool 'undo_edit').status 'second undo'
 Assert-Equal $volume (Get-Counts)['minecraft:air'] 'air after undoing everything'
 
+# A wall with a painting and a frame, copied as its mirror image, repeated, cleared and undone.
+$wall = @{ from = 1000, 200, 1000; to = 1004, 203, 1001 }
+$decorated = Invoke-Tool 'place_blocks' @{
+    origin = 1000, 200, 1000
+    shapes = @(
+        @{ shape = 'box'; block = 'minecraft:stone'; from = 0, 0, 0; to = 4, 3, 0 }
+        @{ shape = 'blocks'; block = 'minecraft:oak_stairs[facing=east]'; positions = @(, @(0, 4, 0)); repeat = @{ times = 3; step = 1, 1, 0 } }
+    )
+    entities = @(
+        @{ entity = 'minecraft:painting'; position = 1, 1, 1; facing = 'south'; nbt = '{variant:"minecraft:sea"}' }
+        @{ entity = 'minecraft:item_frame'; position = 4, 1, 1; facing = 'south'; item = 'minecraft:clock' }
+        @{ entity = 'minecraft:item_frame'; position = 4, 6, 1; facing = 'south' }
+    )
+}
+Assert-Equal 2 $decorated.entitiesPlaced 'painting and frame placed'
+Assert-Equal 1 @($decorated.notPlaced).Count 'a frame without a wall is reported'
+Assert-Equal 3 (Get-Counts)['minecraft:oak_stairs[facing=east,half=bottom,shape=straight,waterlogged=false]'] 'repeated stairs'
+$copy = Invoke-Tool 'place_blocks' @{ shapes = @(@{ shape = 'copy'; from = 1000, 200, 1000; to = 1004, 206, 1001; target = 1010, 200, 1000; mirror = 'x' }) }
+Assert-Equal 2 $copy.entitiesPlaced 'decorations copied'
+$there = Invoke-Tool 'read_blocks' @{ from = 1010, 200, 1000; to = 1014, 206, 1001 }
+# The painting covers 1001 and 1002, so its image covers 1012 and 1013, and it hangs from the left one.
+Assert-Equal '1010 1012' ((@($there.decorations).ForEach({ $_.position[0] }) | Sort-Object) -join ' ') 'place of the mirrored decorations'
+Assert-Equal $true ([bool] ($there.palette -match 'oak_stairs\[facing=west')) 'stairs mirrored too'
+$cleared = Invoke-Tool 'place_blocks' @{ remove_decorations = $wall }
+Assert-Equal 2 $cleared.decorationsRemoved 'decorations removed'
+Assert-Equal 'undone' (Invoke-Tool 'undo_edit').status 'undo of the removal'
+Assert-Equal 2 @((Invoke-Tool 'read_blocks' $wall).decorations).Count 'decorations back'
+Assert-Equal 'undone' (Invoke-Tool 'undo_edit').status 'undo of the copy'
+Assert-Equal 'undone' (Invoke-Tool 'undo_edit').status 'undo of the wall'
+Assert-Equal $volume (Get-Counts)['minecraft:air'] 'air after undoing the decorated walls'
+Assert-Equal 0 @((Invoke-Tool 'read_blocks' $wall).decorations | Where-Object { $_ }).Count 'no decorations left'
+
+Assert-Equal ($Side -eq 'client') ($tools -contains 'take_picture') 'MCP offers take_picture'
+if ($Side -eq 'client')
+{
+    $eye = $mcpState.player.position
+    $view = @{ from = ($eye[0] + 6), ($eye[1] + 6), ($eye[2] + 6); look_at = $eye; width = 320 }
+    $picture = (Invoke-Mcp 'tools/call' @{ name = 'take_picture'; arguments = $view }).content[1]
+    Assert-Equal 'image/png' $picture.mimeType 'picture type'
+    $png = [Convert]::FromBase64String($picture.data)
+    Assert-Equal 320 ($png[18] * 256 + $png[19]) 'picture width'
+    $view.from = ($eye[0] + 5000), $eye[1], $eye[2]
+    Assert-Equal $true (Invoke-Mcp 'tools/call' @{ name = 'take_picture'; arguments = $view }).isError 'a camera out of range is refused'
+}
+
 $answer = Invoke-Mcp 'tools/call' @{ name = 'place_blocks'; arguments = @{ shapes = @(@{ shape = 'box'; block = 'minecraft:nope'; from = 0, 0, 0; to = 1, 1, 1 }) } }
 Assert-Equal $true $answer.isError 'an unknown block is refused'
 

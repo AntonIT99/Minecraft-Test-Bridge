@@ -55,6 +55,37 @@ class ShapeTest
     }
 
     @Test
+    void turningMovesCellsAndPointsAlike()
+    {
+        // 0 1 2
+        // 3 4 5
+        Shape pattern = Shape.pattern(new int[]{10, 0, 20}, new int[][][]{{{0, 1, 2}, {3, 4, 5}}});
+        Shape quarter = pattern.turned(false, false, 1);
+        // 3 0
+        // 4 1
+        // 5 2
+        assertEquals(3, quarter.at(10, 0, 20));
+        assertEquals(0, quarter.at(11, 0, 20));
+        assertEquals(2, quarter.at(11, 0, 22));
+        assertEquals(2, pattern.turned(true, false, 0).at(10, 0, 20));
+        assertEquals(3, pattern.turned(false, true, 0).at(10, 0, 20));
+        assertEquals(4, pattern.moved(0, 5, 0).at(11, 5, 21));
+
+        for (int quarters = 0; quarters < 4; quarters++)
+            for (int flip = 0; flip < 4; flip++)
+            {
+                Shape turned = pattern.turned((flip & 1) != 0, (flip & 2) != 0, quarters);
+                assertEquals(6, count(turned));
+                for (int x = 0; x < 3; x++)
+                    for (int z = 0; z < 2; z++)
+                    {
+                        double[] point = pattern.turnPoint(10.5 + x, 20.5 + z, (flip & 1) != 0, (flip & 2) != 0, quarters);
+                        assertEquals(z * 3 + x, turned.at(10 + (int) point[0], 0, 20 + (int) point[1]));
+                    }
+            }
+    }
+
+    @Test
     void repeatedValuesAreWrittenOnce()
     {
         assertEquals("0*3 7 0", AreaReader.runs(new int[]{9, 0, 0, 0, 7, 0, 9}, 1, 5));

@@ -1,8 +1,11 @@
 package dev.testbridge.internal;
 
+import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraftforge.fml.ModList;
 import net.minecraftforge.registries.ForgeRegistries;
+import org.lwjgl.opengl.GL11;
 
+import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.GenericDirtMessageScreen;
 import net.minecraft.client.gui.screens.TitleScreen;
@@ -71,5 +74,20 @@ final class GameVersion
     static void forEachMod(BiConsumer<String, Object> consumer)
     {
         ModList.get().getMods().forEach(mod -> consumer.accept(mod.getModId(), mod.getVersion()));
+    }
+
+    /** Whether no part of the terrain in view still waits to be meshed. */
+    static boolean isTerrainDrawn(Minecraft minecraft)
+    {
+        return minecraft.levelRenderer.hasRenderedAllChunks();
+    }
+
+    /** Draws one more frame into the main render target, as {@code Minecraft.runTick} does. */
+    static void drawFrame(Minecraft minecraft)
+    {
+        RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT | GL11.GL_COLOR_BUFFER_BIT, Minecraft.ON_OSX);
+        minecraft.getMainRenderTarget().bindWrite(true);
+        minecraft.gameRenderer.render(minecraft.getFrameTime(), Util.getNanos(), true);
+        minecraft.getMainRenderTarget().unbindWrite();
     }
 }

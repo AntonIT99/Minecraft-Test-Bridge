@@ -7,8 +7,13 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.Clearable;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 
@@ -16,6 +21,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
 
 import dev.testbridge.api.StateBuilder;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
@@ -42,9 +50,28 @@ final class BlockEdit extends WorldJob
     /**
      * @param replaces
      *            the blocks that may be overwritten, or {@code null} for any
+     * @param copy
+     *            where the blocks come from instead of {@code blocks}, or {@code null}
      */
-    record Part(Shape shape, List<Placement> blocks, Set<Block> replaces)
+    record Part(Shape shape, List<Placement> blocks, Set<Block> replaces, Copy copy)
     {}
+
+    /** The shape of a part that copies answers with the cell's place in the source. */
+    record Copy(Shape source, Mirror mirror, Rotation rotation, boolean air)
+    {
+        int index(int x, int y, int z)
+        {
+            int width = source.maxX() - source.minX() + 1;
+            int depth = source.maxZ() - source.minZ() + 1;
+            return ((y - source.minY()) * depth + z - source.minZ()) * width + x - source.minX();
+        }
+    }
+
+    private record Added(UUID id, BlockPos pos)
+    {}
+
+    /** Entities load by themselves, later than their chunk, and not at all while the game is paused. */
+    private static final long ENTITY_WAIT_NANOS = TimeUnit.SECONDS.toNanos(10);
 
     private static final int FLAGS = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_SUPPRESS_DROPS;
 
@@ -57,6 +84,7 @@ final class BlockEdit extends WorldJob
     private final ResourceKey<Level> dimension;
     private final List<Part> parts;
     private final boolean connect;
+    private final Shape clear;
     private final long total;
 
     // Where the walk through the parts is.
@@ -68,34 +96,69 @@ final class BlockEdit extends WorldJob
     /** How many changes the first pass made, once it is over. */
     private int placed = -1;
     private int connected;
+    private boolean cleared;
+    /** What a copying part has read so far, as it will be placed. */
+    private List<Placement> copied;
+    private final List<CompoundTag> toAdd;
+    private int nextToAdd;
+    private long waitingSince;
 
     // What was there before, in the order it was changed. Server thread only.
     private final LongArrayList positions = new LongArrayList();
     private final List<BlockState> before = new ArrayList<>();
     private final Int2ObjectMap<CompoundTag> entitiesBefore = new Int2ObjectOpenHashMap<>();
 
+    private final List<CompoundTag> removed = new ArrayList<>();
+    private final List<Added> added = new ArrayList<>();
+    private final List<String> problems = new CopyOnWriteArrayList<>();
+
+    private volatile int entitiesAdded;
+    private volatile int entitiesRemoved;
     private volatile long visited;
     private volatile int changed;
     private volatile int outside;
     private volatile Undo undo = Undo.NONE;
 
-    BlockEdit(int id, MinecraftServer server, ResourceKey<Level> dimension, List<Part> parts, boolean connect)
+    /**
+     * @param entities
+     *            placed after the blocks they may hang on
+     * @param clear
+     *            the box to remove decorations from before anything else, or {@code null}
+     */
+    BlockEdit(int id, MinecraftServer server, ResourceKey<Level> dimension, List<Part> parts, boolean connect, List<CompoundTag> entities, Shape clear)
     {
         super(server);
         this.id = id;
         this.dimension = dimension;
         this.parts = List.copyOf(parts);
         this.connect = connect;
-        this.total = parts.stream().mapToLong(entry -> entry.shape().volume()).sum();
+        this.toAdd = new ArrayList<>(entities);
+        this.clear = clear;
+        this.total = parts.stream().mapToLong(entry -> entry.shape().volume() * (entry.copy() == null ? 1 : 2)).sum();
     }
 
     @Override
     boolean step(long deadline)
     {
         ServerLevel level = level();
+        if (!cleared && clear != null)
+        {
+            if (!entitiesLoaded(level, clear))
+                return false;
+            for (Entity entity : Decorations.in(level, clear))
+            {
+                removed.add(Decorations.save(entity));
+                entity.discard();
+            }
+            entitiesRemoved = removed.size();
+        }
+        cleared = true;
         while (placed < 0)
         {
-            if (!place(level))
+            Boolean more = place(level, deadline);
+            if (more == null)
+                return false;
+            if (!more)
                 placed = positions.size();
             else if (!timeLeft(deadline))
                 return false;
@@ -108,11 +171,87 @@ final class BlockEdit extends WorldJob
             if (!timeLeft(deadline))
                 return false;
         }
+        while (nextToAdd < toAdd.size())
+        {
+            add(level, toAdd.get(nextToAdd++));
+            if (!timeLeft(deadline))
+                return false;
+        }
         return true;
     }
 
-    /** Handles one cell. @return whether there was one left */
-    private boolean place(ServerLevel level)
+    private void add(ServerLevel level, CompoundTag tag)
+    {
+        BlockPos pos = new BlockPos(tag.getInt("TileX"), tag.getInt("TileY"), tag.getInt("TileZ"));
+        hold(level, pos.getX(), pos.getZ());
+        level.getChunk(pos);
+        Entity entity = EntityType.create(tag, level).orElse(null);
+        String problem = Decorations.problem(entity, tag);
+        if (problem != null)
+            problems.add(problem);
+        else if (level.addFreshEntity(entity))
+        {
+            added.add(new Added(entity.getUUID(), pos));
+            entitiesAdded = added.size();
+        }
+    }
+
+    /** Whether the entities in the box can be found; if not, they are on their way. */
+    private boolean entitiesLoaded(WorldJob job, ServerLevel level, Shape box)
+    {
+        boolean loaded = true;
+        for (int chunkX = box.minX() >> 4; chunkX <= box.maxX() >> 4; chunkX++)
+            for (int chunkZ = box.minZ() >> 4; chunkZ <= box.maxZ() >> 4; chunkZ++)
+            {
+                job.hold(level, chunkX << 4, chunkZ << 4);
+                level.getChunk(chunkX, chunkZ);
+                loaded &= level.areEntitiesLoaded(ChunkPos.asLong(chunkX, chunkZ));
+            }
+        if (loaded)
+            waitingSince = 0;
+        else if (waitingSince == 0)
+            waitingSince = System.nanoTime();
+        else if (System.nanoTime() - waitingSince > ENTITY_WAIT_NANOS)
+        {
+            waitingSince = 0;
+            throw new BridgeException(409, "The entities there did not load. They cannot while the game is paused; unpause it and try again");
+        }
+        return loaded;
+    }
+
+    private boolean entitiesLoaded(ServerLevel level, Shape box)
+    {
+        return entitiesLoaded(this, level, box);
+    }
+
+    /** Reads what a part copies, before any of it can be overwritten. @return whether it has everything */
+    private boolean read(ServerLevel level, Part current, long deadline)
+    {
+        Copy copy = current.copy();
+        Shape source = copy.source();
+        int width = source.maxX() - source.minX() + 1;
+        int depth = source.maxZ() - source.minZ() + 1;
+        while (copied.size() < source.volume())
+        {
+            int index = copied.size();
+            BlockPos pos = new BlockPos(source.minX() + index % width, source.minY() + index / width / depth, source.minZ() + index / width % depth);
+            hold(level, pos.getX(), pos.getZ());
+            BlockState state = level.getBlockState(pos);
+            BlockEntity entity = level.getBlockEntity(pos);
+            copied.add(state.isAir() && !copy.air() ? null : new Placement(state.mirror(copy.mirror()).rotate(copy.rotation()), entity == null ? null : ServerVersion.save(entity)));
+            visited++;
+            if (!timeLeft(deadline))
+                return false;
+        }
+        if (!entitiesLoaded(level, source))
+            return false;
+        for (Entity entity : Decorations.in(level, source))
+            toAdd.add(Decorations.copy(entity, source, current.shape(), copy.mirror(), copy.rotation()));
+        return true;
+    }
+
+    /** Handles one cell. @return whether there was one left, or {@code null} to go on in the next slice */
+    private Boolean place(ServerLevel level, long deadline)
     {
         if (part >= parts.size())
             return false;
@@ -120,6 +259,13 @@ final class BlockEdit extends WorldJob
         Shape shape = current.shape();
         if (!partEntered)
         {
+            if (current.copy() != null)
+            {
+                if (copied == null)
+                    copied = new ArrayList<>();
+                if (!read(level, current, deadline))
+                    return null;
+            }
             x = shape.minX();
             y = shape.minY();
             z = shape.minZ();
@@ -127,14 +273,15 @@ final class BlockEdit extends WorldJob
         }
 
         int index = shape.at(x, y, z);
-        if (index != Shape.EMPTY)
+        Placement placement = index == Shape.EMPTY ? null : (copied == null ? current.blocks() : copied).get(index);
+        if (placement != null)
         {
             BlockPos pos = new BlockPos(x, y, z);
             hold(level, x, z);
             if (!level.isInWorldBounds(pos))
                 outside++;
             else if (current.replaces() == null || current.replaces().contains(level.getBlockState(pos).getBlock()))
-                set(level, pos, current.blocks().get(index));
+                set(level, pos, placement);
         }
         visited++;
 
@@ -180,6 +327,7 @@ final class BlockEdit extends WorldJob
         }
         part++;
         partEntered = false;
+        copied = null;
     }
 
     private void set(ServerLevel level, BlockPos pos, Placement placement)
@@ -265,6 +413,20 @@ final class BlockEdit extends WorldJob
             boolean step(long deadline)
             {
                 ServerLevel level = level();
+                while (!added.isEmpty())
+                {
+                    Added last = added.get(added.size() - 1);
+                    int[] cell = {last.pos().getX(), last.pos().getY(), last.pos().getZ()};
+                    if (!entitiesLoaded(this, level, Shape.box(cell, cell)))
+                        return false;
+                    // It may be gone already, or have walked off into a chunk that is not loaded.
+                    Entity entity = level.getEntity(last.id());
+                    if (entity != null)
+                        entity.discard();
+                    added.remove(added.size() - 1);
+                    if (!timeLeft(deadline))
+                        return false;
+                }
                 for (int last = positions.size() - 1; last >= 0; last--)
                 {
                     BlockPos pos = BlockPos.of(positions.getLong(last));
@@ -274,7 +436,14 @@ final class BlockEdit extends WorldJob
                     before.remove(last);
                     entitiesBefore.remove(last);
                     if (!timeLeft(deadline))
-                        return positions.isEmpty();
+                        return false;
+                }
+                while (!removed.isEmpty())
+                {
+                    CompoundTag tag = removed.get(removed.size() - 1);
+                    hold(level, tag.getInt("TileX"), tag.getInt("TileZ"));
+                    EntityType.create(tag, level).ifPresent(level::addFreshEntity);
+                    removed.remove(removed.size() - 1);
                 }
                 return true;
             }
@@ -302,6 +471,12 @@ final class BlockEdit extends WorldJob
         json.put("blocksChanged", changed);
         if (!hasEnded())
             json.put("percent", total == 0 ? 100 : visited * 100 / total);
+        if (entitiesAdded > 0)
+            json.put("entitiesPlaced", entitiesAdded);
+        if (entitiesRemoved > 0)
+            json.put("decorationsRemoved", entitiesRemoved);
+        if (!problems.isEmpty())
+            json.array("notPlaced", list -> problems.forEach(list::add));
         if (outside > 0)
             json.put("skippedOutsideWorld", outside);
         if (error() != null)

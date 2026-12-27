@@ -4,9 +4,9 @@ The production edition of [Test Bridge](../README.md): it lets an AI agent work 
 Minecraft game, on the client, the server, or both. The goal is to build, stage battles and
 cinematic scenes, and assist while playing.
 
-**Status: building and commands work.** An agent can read the world, build with undo and run any
-command. It cannot see the game yet, and has no tools of its own for battles or scenes. The [roadmap](../docs/promptbridge-roadmap.md) has the
-plan.
+**Status: building, seeing and commands work.** An agent can read the world, build and decorate with
+undo, look at the result from any angle and run any command. It has no tools of its own for battles or
+scenes yet. The [roadmap](../docs/promptbridge-roadmap.md) has the plan.
 
 ## Two editions
 
@@ -46,9 +46,10 @@ Then ask Claude about the game. It gets these tools:
 | `get_state` | World, player and server, plus what mods report | Client, server |
 | `list_extensions` | The state sources and actions mods add | Client |
 | `run_action` | Runs an action a mod provides | Client |
-| `read_blocks` | The blocks of a box, or only how many of each | World |
+| `take_picture` | Shows what the player sees, or the world from any point near them | Client |
+| `read_blocks` | The blocks and decorations of a box, or only how many of each | World |
 | `read_surface` | Ground height and top block of an area | World |
-| `place_blocks` | Boxes, spheres, cylinders, lines, single blocks and patterns, as one edit | World |
+| `place_blocks` | Patterns drawn block by block, simple shapes, turned or mirrored copies, and entities such as paintings, as one edit | World |
 | `get_edits`, `cancel_edit` | Progress of the edits, and stopping one | World |
 | `undo_edit` | Takes back the newest edit; again for the one before | World |
 | `run_commands` | Runs any commands and returns their output | World; elsewhere see below |
@@ -58,14 +59,30 @@ bridge there.
 
 ### Building and undo
 
+- There are no templates. Ask for a house, a ruin or a harbour, and the agent designs it, draws it
+  layer by layer with any block in any state, furnishes it, and checks it in pictures from outside and
+  inside.
 - One `place_blocks` call covers up to 1,000,000 blocks and is one step of undo. Large edits run in
   the background while the game keeps going, also while a single-player game is paused.
-- Undo restores blocks and what was in them, such as a chest's contents. It overwrites whatever
+- Undo restores blocks and what was in them, such as a chest's contents, as well as paintings, item
+  frames, armor stands and displays removed with `remove_decorations`. It takes back the entities the
+  edit placed. It overwrites whatever
   changed in those places since. It does not cover what the game does by itself afterwards, such as
   water spreading, sand falling or leaves decaying, nor anything done by commands.
+- Overwriting the wall behind a painting does not remove the painting at once; the game drops it a
+  little later, and undo does not bring that one back. Use `remove_decorations` first.
+- Decorations in an area nobody is near load only while the game is running, so copying or removing
+  them there does not work while it is paused.
 - Building where the world was never generated makes the game generate it first, which can stall it for
   a few seconds.
 - The last 50 edits, or 3,000,000 changed blocks, are remembered until the world is closed.
+
+### Pictures
+
+`take_picture` moves only the camera, not the player, whose own view changes for about a second. The
+camera has to be within the player's render distance. The default of 800 pixels costs an agent about
+500 tokens, which is less than reading a small house back as blocks. On a dedicated server there is
+nothing to draw a picture with; connect to a client as well.
 
 ### Commands
 
