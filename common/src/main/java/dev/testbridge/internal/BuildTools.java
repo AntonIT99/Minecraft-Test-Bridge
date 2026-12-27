@@ -472,7 +472,7 @@ final class BuildTools
         return running;
     }
 
-    private static ServerLevel level(MinecraftServer running, ToolArguments arguments)
+    static ServerLevel level(MinecraftServer running, ToolArguments arguments)
     {
         String name = arguments.string("dimension", "minecraft:overworld");
         ResourceLocation id = ResourceLocation.tryParse(name);

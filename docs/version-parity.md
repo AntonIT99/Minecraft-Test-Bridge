@@ -101,3 +101,5 @@ so it cannot be loaded there:
 | Save a block entity | `saveWithFullMetadata(registries)` | `saveWithFullMetadata()` |
 | Load a block entity | `loadWithComponents(tag, registries)` | `load(tag)` |
 | Hear how a command ended | `withCallback((success, result) -> ...)` | `withCallback((context, success, result) -> ...)`, called twice per command |
+| Read an item as in `/give` | `new ItemParser(registries).parse(reader)`, with components | `ItemParser.parseForItem(items, reader)`, with NBT |
+| Prepare a spawned mob | `EventHooks.finalizeMobSpawn` | `ForgeEventFactory.onFinalizeSpawn`, with an extra tag |

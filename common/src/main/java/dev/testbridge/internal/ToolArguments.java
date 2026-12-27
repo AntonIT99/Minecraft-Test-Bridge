@@ -49,6 +49,14 @@ record ToolArguments(JsonObject json)
         return value;
     }
 
+    double number(String key, double min, double max)
+    {
+        JsonElement value = required(key);
+        if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber() || !(value.getAsDouble() >= min && value.getAsDouble() <= max))
+            throw wrong(key, "a number between " + min + " and " + max);
+        return value.getAsDouble();
+    }
+
     int[] position(String key)
     {
         return integers(required(key), key, 3);

@@ -177,4 +177,44 @@ Invoke-Tool 'run_commands' @{ commands = 'forceload add 1000 1000', 'summon mine
 $results = (Invoke-Tool 'run_commands' @{ commands = 'kill @e[tag=smoke]', 'kill @e[tag=smoke]', 'forceload remove 1000 1000' }).results
 Assert-Equal $true $results[0].success 'summoned entity found'
 Assert-Equal $false $results[1].success 'and gone after kill'
+
+# A battle on a platform in the sky, whose winner is certain.
+Invoke-Tool 'run_commands' @{ commands = @('forceload add 990 990 1015 1015') } | Out-Null
+Invoke-Tool 'place_blocks' @{ shapes = @(
+        @{ shape = 'box'; block = 'minecraft:glass'; from = 990, 200, 990; to = 1015, 203, 1015; fill = 'walls' }
+        @{ shape = 'box'; block = 'minecraft:stone'; from = 990, 200, 990; to = 1015, 200, 1015 }
+    ) } | Out-Null
+$giants = Invoke-Tool 'spawn_squad' @{ squad = 'smoke-giants'; position = 1002.5, 201, 994.5; members = @(@{ entity = 'minecraft:iron_golem'; count = 2 }) }
+Assert-Equal 2 $giants.squads[0].alive 'golems spawned'
+$birds = Invoke-Tool 'spawn_squad' @{ squad = 'smoke-birds'; position = 1002.5, 201, 1010.5; formation = 'line'; members = @(@{ entity = 'minecraft:chicken'; count = 3 }) }
+Assert-Equal 'minecraft:chicken' $birds.cannotFight[0] 'harmless mobs are named'
+$armed = Invoke-Tool 'spawn_squad' @{ squad = 'smoke-armed'; side = 'smoke-birds'; position = 994.5, 201, 1010.5; members = @(@{ entity = 'minecraft:villager'; equipment = @{ mainhand = 'minecraft:iron_sword' } }) }
+$armedWith = (Invoke-Tool 'run_commands' @{ commands = @('execute if entity @e[tag=squad.smoke-armed,nbt={HandItems:[{id:"minecraft:iron_sword"}]}]') }).results[0]
+Assert-Equal $true $armedWith.success 'equipment given'
+$refused = Invoke-Mcp 'tools/call' @{ name = 'command_squads'; arguments = @{ squads = @('smoke-nobody'); order = 'hold' } }
+Assert-Equal $true $refused.isError 'an unknown squad is refused'
+$battle = Invoke-Tool 'command_squads' @{ squads = @('smoke-giants'); order = 'attack'; target = 'smoke-birds' }
+if ($battle.note) { Write-Host 'The game is paused: skipping the battle' }
+else
+{
+    $deadline = (Get-Date).AddSeconds(40)
+    do
+    {
+        Start-Sleep -Milliseconds 500
+        $squads = @{}
+        foreach ($squad in (Invoke-Tool 'get_squads').squads) { $squads[$squad.squad] = $squad }
+    }
+    until ($squads['smoke-birds'].situation -eq 'destroyed' -or (Get-Date) -gt $deadline)
+    Assert-Equal 3 $squads['smoke-birds'].lost 'birds lost'
+    Assert-Equal 1 $squads['smoke-armed'].alive 'the squad nobody was sent against'
+    Invoke-Tool 'command_squads' @{ squads = @('smoke-giants'); order = 'move'; position = 1010.5, 201, 994.5 } | Out-Null
+    $deadline = (Get-Date).AddSeconds(30)
+    do { Start-Sleep -Milliseconds 500; $squad = (Invoke-Tool 'get_squads').squads.Where({ $_.squad -eq 'smoke-giants' })[0] }
+    until ($squad.situation -eq 'in position' -or (Get-Date) -gt $deadline)
+    Assert-Equal 'in position' $squad.situation 'golems moved'
+}
+$removed = Invoke-Tool 'remove_squads' @{ squads = 'smoke-giants', 'smoke-birds', 'smoke-armed' }
+Assert-Equal 3 @($removed.squads.Where({ $_.removed })).Count 'squads removed'
+Assert-Equal 'undone' (Invoke-Tool 'undo_edit').status 'undo of the platform'
+Invoke-Tool 'run_commands' @{ commands = @('forceload remove 990 990 1015 1015') } | Out-Null
 Write-Host 'Passed'

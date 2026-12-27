@@ -1,10 +1,20 @@
 package dev.testbridge.internal;
 
 import com.mojang.brigadier.ResultConsumer;
+import com.mojang.brigadier.StringReader;
 import com.mojang.brigadier.context.CommandContext;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import net.minecraftforge.event.ForgeEventFactory;
 
 import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.arguments.item.ItemParser;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.MobSpawnType;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.entity.BlockEntity;
 
 /**
@@ -42,5 +52,18 @@ final class ServerVersion
                 listener.ended(success, result);
             }
         });
+    }
+
+    static ItemStack item(MinecraftServer server, StringReader reader) throws CommandSyntaxException
+    {
+        ItemParser.ItemResult result = ItemParser.parseForItem(BuiltInRegistries.ITEM.asLookup(), reader);
+        ItemStack stack = new ItemStack(result.item());
+        stack.setTag(result.nbt());
+        return stack;
+    }
+
+    static void finalizeSpawn(Mob mob, ServerLevel level)
+    {
+        ForgeEventFactory.onFinalizeSpawn(mob, level, level.getCurrentDifficultyAt(mob.blockPosition()), MobSpawnType.COMMAND, null, null);
     }
 }

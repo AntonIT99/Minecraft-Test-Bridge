@@ -9,8 +9,8 @@ code is where it goes.
    output. Edits run through a queue spread over ticks, with progress, cancel, limits and undo.
 3. **See the result. Done.** Pictures from any point near the player, and what a human builder has:
    free patterns, copies that are turned or mirrored, paintings, item frames and other decorations.
-4. **Entities and squads.** Spawn, equip and group entities; give orders such as move, hold and
-   attack that the mod carries out by itself.
+4. **Entities and squads. Done.** Groups of mobs in formation, equipped as wanted, that carry out
+   orders such as move, hold and attack by themselves.
 5. **Extension API.** Other mods register their own tools: vehicles, factions, creatures.
 6. **Scenes.** Camera paths, actors and cues on a timeline that can be saved and replayed.
 7. **Both sides together.** A client and a dedicated server that both have the mod cooperate, with

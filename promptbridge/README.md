@@ -4,9 +4,9 @@ The production edition of [Test Bridge](../README.md): it lets an AI agent work 
 Minecraft game, on the client, the server, or both. The goal is to build, stage battles and
 cinematic scenes, and assist while playing.
 
-**Status: building, seeing and commands work.** An agent can read the world, build and decorate with
-undo, look at the result from any angle and run any command. It has no tools of its own for battles or
-scenes yet. The [roadmap](../docs/promptbridge-roadmap.md) has the plan.
+**Status: building, seeing, squads and commands work.** An agent can read the world, build and
+decorate with undo, look at the result from any angle, stage battles and run any command. It has no
+tools of its own for scenes yet. The [roadmap](../docs/promptbridge-roadmap.md) has the plan.
 
 ## Two editions
 
@@ -52,6 +52,9 @@ Then ask Claude about the game. It gets these tools:
 | `place_blocks` | Patterns drawn block by block, simple shapes, turned or mirrored copies, and entities such as paintings, as one edit | World |
 | `get_edits`, `cancel_edit` | Progress of the edits, and stopping one | World |
 | `undo_edit` | Takes back the newest edit; again for the one before | World |
+| `spawn_squad` | Spawns up to 256 mobs in formation, equipped as wanted | World |
+| `command_squads` | Orders: move, advance, hold, attack, follow or free | World |
+| `get_squads`, `remove_squads` | How the squads are doing, and taking them away | World |
 | `run_commands` | Runs any commands and returns their output | World; elsewhere see below |
 
 *World* means a dedicated server or a single-player world. On someone else's server, connect to the
@@ -76,6 +79,25 @@ bridge there.
 - Building where the world was never generated makes the game generate it first, which can stall it for
   a few seconds.
 - The last 50 edits, or 3,000,000 changed blocks, are remembered until the world is closed.
+
+### Squads and battles
+
+- A squad is a group of any mobs, also from other mods. Squads on the same side are allies; every
+  other side is an enemy. Players are attacked only if an order names them.
+- The mod carries out an order by itself, so an agent gives one and looks in now and then. While
+  under orders, mobs fight only whom the order allows, with their own way of fighting: archers shoot,
+  creepers explode. A mob without an attack, such as a cow, only stands there.
+- `move` ignores enemies, `advance` fights on the way, `hold` defends a place and returns to it,
+  `attack` hunts the enemy down, `follow` accompanies a player or squad, `free` gives the mobs back
+  their own mind.
+- Up to 600 squad members can be alive at once. They drop nothing unless asked to.
+- Squads move only where the game ticks: near a player, and not while a single-player game is paused.
+  `get_squads` says when that is the case. By default Minecraft pauses as soon as another window is in
+  front, such as the one with the agent; F3+P in the game turns that off.
+- After the world was closed, the members are found again by their tag once an agent uses a squad
+  tool, but they have no order any more and until then behave as usual for their kind.
+- Undo does not cover squads or what they destroy, such as a creeper's crater.
+- Commands reach them as `@e[tag=squad.<name>]`.
 
 ### Pictures
 
