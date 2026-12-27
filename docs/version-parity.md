@@ -13,7 +13,7 @@ This file says what differs between them and why. It is part of the change whene
 ## What is the same
 
 **Everything in `common/`**, which is nearly everything: the public API, the server, the endpoints,
-the vanilla state, the tests. It is one set of files compiled into each module, so it cannot drift.
+the vanilla state, the tests, and the parts that belong to one edition (`common/src/dev`, `common/src/prod`). It is one set of files compiled into each module, so it cannot drift.
 That covers everything a caller can see (endpoints, query parameters, JSON shapes, status codes) and
 everything a consuming mod compiles against, `dev.testbridge.api`.
 

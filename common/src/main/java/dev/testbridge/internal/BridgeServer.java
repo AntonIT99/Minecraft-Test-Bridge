@@ -10,28 +10,28 @@ import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Predicate;
 
 import dev.testbridge.api.TestBridge;
 
 /**
- * The HTTP front end.
+ * The HTTP front end of both editions.
  *
  * <p>
- * Three properties of this class are the whole security story, and none of them is configurable:
- * it binds the loopback address only, it refuses to start in a production environment, and it does
- * not start at all unless a run explicitly set {@code testbridge.port}. On top of that an optional
- * token can be required, which is worth setting on a shared machine, because anything that can
- * reach this socket can run commands as the player.
+ * It binds the loopback address only, and that is not configurable. Who may call is up to the
+ * edition, which passes the check in: anything that can reach this socket and passes it can act in
+ * the game. Whether to start at all is the edition's decision too.
  *
  * <p>
- * Requests are served one at a time. Almost every handler ends up waiting on the client thread, so
- * a thread pool would buy nothing but a harder failure mode to read.
+ * Requests are served one at a time. Almost every handler ends up waiting on a game thread, so a
+ * thread pool would buy nothing but a harder failure mode to read.
  */
 public final class BridgeServer
 {
@@ -39,19 +39,27 @@ public final class BridgeServer
 
     private final HttpServer server;
     private final int port;
-    private final String token;
+    private final String name;
+    private final Predicate<HttpExchange> authorized;
 
-    private BridgeServer(HttpServer server, int port, String token)
+    private BridgeServer(HttpServer server, String name, Predicate<HttpExchange> authorized)
     {
         this.server = server;
-        this.port = port;
-        this.token = token;
+        // Asked rather than remembered, because port 0 lets the system pick one.
+        this.port = server.getAddress().getPort();
+        this.name = name;
+        this.authorized = authorized;
     }
 
     /**
      * Binds the socket and starts serving.
+     *
+     * @param name
+     *            the edition, for the log
+     * @param authorized
+     *            whether a request may be served
      */
-    public static BridgeServer start(int port, String token, Map<String, HttpHandler> routes) throws IOException
+    public static BridgeServer start(int port, String name, Predicate<HttpExchange> authorized, Map<String, HttpHandler> routes) throws IOException
     {
         // Loopback only, and not because a configuration said so. The address is spelled out as
         // IPv4 rather than taken from InetAddress.getLoopbackAddress(), which on this platform
@@ -59,12 +67,12 @@ public final class BridgeServer
         // which looks exactly like a bridge that failed to start. Measured, not guessed.
         InetSocketAddress address = new InetSocketAddress(InetAddress.getByAddress(new byte[]{127, 0, 0, 1}), port);
         HttpServer server = HttpServer.create(address, 8);
-        BridgeServer bridge = new BridgeServer(server, port, token);
+        BridgeServer bridge = new BridgeServer(server, name, authorized);
         routes.forEach((path, handler) -> server.createContext(path, bridge.wrap(path, handler)));
         server.setExecutor(Executors.newSingleThreadExecutor(namedThreads()));
         server.start();
         TestBridge.setRunning(true);
-        LOGGER.info("Test Bridge listening on http://127.0.0.1:{} ({})", port, token == null ? "no token required" : "token required");
+        LOGGER.info("{} listening on http://127.0.0.1:{}", name, bridge.port);
         return bridge;
     }
 
@@ -77,7 +85,7 @@ public final class BridgeServer
     {
         TestBridge.setRunning(false);
         server.stop(0);
-        LOGGER.info("Test Bridge stopped");
+        LOGGER.info("{} stopped", name);
     }
 
     private static ThreadFactory namedThreads()
@@ -115,16 +123,16 @@ public final class BridgeServer
                     HttpSupport.respondError(exchange, 404, "No such endpoint: " + exchange.getRequestURI().getPath());
                     return;
                 }
-                if (!hostIsLocal(exchange))
+                if (!hostIsLocal(exchange.getRequestHeaders().getFirst("Host")))
                 {
                     // A browser the developer happens to have open could be told by a web page to
                     // post here; a foreign Host header is the signature of that.
                     HttpSupport.respondError(exchange, 403, "Unexpected Host header");
                     return;
                 }
-                if (!tokenMatches(exchange))
+                if (!authorized.test(exchange))
                 {
-                    HttpSupport.respondError(exchange, 401, "Missing or wrong " + BridgeSettings.TOKEN_HEADER);
+                    HttpSupport.respondError(exchange, 401, "Missing or wrong token");
                     return;
                 }
                 handler.handle(exchange);
@@ -139,7 +147,7 @@ public final class BridgeServer
             }
             catch (RuntimeException | IOException failure)
             {
-                LOGGER.warn("Test Bridge request {} failed", path, failure);
+                LOGGER.warn("{} request {} failed", name, path, failure);
                 HttpSupport.respondError(exchange, 500, failure.getClass().getSimpleName() + ": " + failure.getMessage());
             }
             finally
@@ -149,9 +157,8 @@ public final class BridgeServer
         };
     }
 
-    private static boolean hostIsLocal(HttpExchange exchange)
+    static boolean hostIsLocal(String host)
     {
-        String host = exchange.getRequestHeaders().getFirst("Host");
         if (host == null)
             return true;
         String name = host;
@@ -159,20 +166,14 @@ public final class BridgeServer
         if (colon > 0 && name.indexOf(']') < colon)
             name = name.substring(0, colon);
         name = name.replace("[", "").replace("]", "").toLowerCase(Locale.ROOT);
-        return name.equals("localhost") || name.equals("127.0.0.1") || name.equals("::1") || name.equals("0:0:0:0:0:0:0:1") || name.startsWith("127.");
+        // Whole names only: a prefix match on "127." would let 127.example.com through.
+        return name.equals("localhost") || name.equals("127.0.0.1") || name.equals("::1") || name.equals("0:0:0:0:0:0:0:1");
     }
 
-    private boolean tokenMatches(HttpExchange exchange)
+    /** Compares in constant time, so a secret cannot be found one character at a time. */
+    public static boolean secretMatches(String presented, String expected)
     {
-        if (token == null)
-            return true;
-        String presented = exchange.getRequestHeaders().getFirst(BridgeSettings.TOKEN_HEADER);
-        if (presented == null)
-            presented = HttpSupport.query(exchange).get("token");
-        if (presented == null)
-            return false;
-        // Constant-time, so a wrong token cannot be found one character at a time.
-        return java.security.MessageDigest.isEqual(presented.getBytes(StandardCharsets.UTF_8), token.getBytes(StandardCharsets.UTF_8));
+        return presented != null && MessageDigest.isEqual(presented.getBytes(StandardCharsets.UTF_8), expected.getBytes(StandardCharsets.UTF_8));
     }
 
     /**

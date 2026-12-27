@@ -1,0 +1,16 @@
+plugins {
+    id 'net.neoforged.moddev'
+}
+
+apply from: rootProject.file('promptbridge/edition-versions.gradle')
+
+neoForge {
+    version = neo_version
+}
+
+ext {
+    modMetadataFile = 'META-INF/neoforge.mods.toml'
+    loaderProperties = [neo_version_range: neo_version_range]
+}
+
+apply from: rootProject.file('promptbridge/version-module.gradle')

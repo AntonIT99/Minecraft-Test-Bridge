@@ -34,6 +34,7 @@ java {
 
 sourceSets {
     main.java.srcDir rootProject.file('common/src/main/java')
+    main.java.srcDir rootProject.file('common/src/dev/java')
     test.java.srcDir rootProject.file('common/src/test/java')
 }
 

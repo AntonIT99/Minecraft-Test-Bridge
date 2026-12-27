@@ -3,6 +3,7 @@ package dev.testbridge.internal;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 
+import net.minecraft.SharedConstants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.multiplayer.ClientPacketListener;
@@ -10,6 +11,7 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.GameType;
@@ -24,19 +26,16 @@ import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 
 import dev.testbridge.api.ActionRequest;
-import dev.testbridge.api.BridgeAction;
 import dev.testbridge.api.TestBridge;
 
 /**
- * The endpoints. One method per route, each of them short, because the interesting decisions live
+ * The development-only endpoints, next to the ones in {@link SharedRoutes}. One method per route, each of them short, because the interesting decisions live
  * elsewhere: {@link ClientThread} owns the threading and {@link dev.testbridge.api.TestBridge} owns
  * what a consuming mod can add.
  */
@@ -62,11 +61,9 @@ public final class BridgeRoutes
             return cachedRoutes;
         Map<String, HttpHandler> routes = new LinkedHashMap<>();
         routes.put("/health", exchange -> health(exchange, version));
-        routes.put("/state", BridgeRoutes::state);
-        routes.put("/sources", BridgeRoutes::sources);
+        routes.putAll(new SharedRoutes(true, BridgeRoutes::integratedServer, BridgeSettings.timeoutMillis()).routes());
         routes.put("/command", BridgeRoutes::command);
         routes.put("/screenshot", BridgeRoutes::screenshot);
-        routes.put("/action", BridgeRoutes::action);
         routes.put("/input", BridgeInput::handle);
         routes.put("/wait", BridgeRoutes::awaitTicks);
         routes.put("/world", BridgeRoutes::world);
@@ -89,6 +86,7 @@ public final class BridgeRoutes
             state.put("ok", true);
             state.put("mod", TestBridge.MOD_ID);
             state.put("version", version);
+            state.put("minecraft", SharedConstants.getCurrentVersion().getName());
             // Not just isRunning(): that is true from the moment Minecraft is constructed, long
             // before the game loop turns, so a script polling it would start driving a client that
             // is still loading mods. A tick having happened is the honest signal.
@@ -98,32 +96,11 @@ public final class BridgeRoutes
         }));
     }
 
-    private static void state(HttpExchange exchange) throws IOException
+    /** The server of the open single-player world, or {@code null}. */
+    private static MinecraftServer integratedServer()
     {
-        BridgeServer.requireMethod(exchange, "GET");
-        Map<String, String> parameters = HttpSupport.query(exchange);
-        Set<String> wanted = BridgeServer.first(parameters, "sources")
-            .map(value -> java.util.Arrays.stream(value.split(",")).map(name -> name.trim().toLowerCase(Locale.ROOT)).filter(name -> !name.isEmpty()).collect(Collectors.toSet())).orElse(null);
-        boolean includeVanilla = !"false".equalsIgnoreCase(parameters.getOrDefault("vanilla", "true"));
-        long tick = BridgeTicks.count();
-        String body = ClientThread.call(() -> JsonWriter.document(state ->
-        {
-            state.put("ok", true);
-            state.put("tick", tick);
-            VanillaState.write(state, includeVanilla, wanted);
-        }), BridgeSettings.timeoutMillis());
-        HttpSupport.respond(exchange, 200, body);
-    }
-
-    private static void sources(HttpExchange exchange) throws IOException
-    {
-        BridgeServer.requireMethod(exchange, "GET");
-        HttpSupport.respond(exchange, 200, JsonWriter.document(state ->
-        {
-            state.put("ok", true);
-            state.array("stateSources", array -> TestBridge.stateSourceNames().forEach(array::add));
-            state.array("actions", array -> TestBridge.actionNames().forEach(array::add));
-        }));
+        MinecraftServer server = Minecraft.getInstance().getSingleplayerServer();
+        return server != null && server.isReady() ? server : null;
     }
 
     /**
@@ -237,39 +214,6 @@ public final class BridgeRoutes
             state.put("height", dimensions[1]);
             state.put("message", message.get());
         }));
-    }
-
-    private static void action(HttpExchange exchange) throws IOException
-    {
-        BridgeServer.requireMethod(exchange, "POST");
-        Map<String, String> parameters = HttpSupport.query(exchange);
-        String name = BridgeServer.first(parameters, "name").orElseThrow(() -> new BridgeException(400, "No action given; send ?name=..."));
-        BridgeAction action = TestBridge.action(name);
-        if (action == null)
-            throw new BridgeException(404, "No action named " + name + "; GET /sources lists them");
-
-        ActionRequest request = new ActionRequest(parameters, HttpSupport.body(exchange));
-        String body = ClientThread.call(() -> JsonWriter.document(state ->
-        {
-            state.put("ok", true);
-            state.put("action", name);
-            state.object("result", result ->
-            {
-                try
-                {
-                    action.run(request, result);
-                }
-                catch (IllegalArgumentException failure)
-                {
-                    throw new BridgeException(400, String.valueOf(failure.getMessage()), failure);
-                }
-                catch (Exception failure)
-                {
-                    throw new BridgeException(500, failure.getClass().getSimpleName() + ": " + failure.getMessage(), failure);
-                }
-            });
-        }), BridgeSettings.timeoutMillis());
-        HttpSupport.respond(exchange, 200, body);
     }
 
     private static void awaitTicks(HttpExchange exchange) throws IOException

@@ -1,0 +1,18 @@
+plugins {
+    id 'net.neoforged.moddev.legacyforge'
+}
+
+apply from: rootProject.file('promptbridge/edition-versions.gradle')
+
+legacyForge {
+    // The jar is reobfuscated, which is the default and must stay so: a real Forge 1.20.1
+    // installation runs on SRG names. Test Bridge turns it off because it only runs in development.
+    version = "1.20.1-${forge_version}"
+}
+
+ext {
+    modMetadataFile = 'META-INF/mods.toml'
+    loaderProperties = [forge_version_range: forge_version_range]
+}
+
+apply from: rootProject.file('promptbridge/version-module.gradle')

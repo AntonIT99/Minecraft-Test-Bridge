@@ -27,3 +27,7 @@ rootProject.name = 'testbridge'
 // `common` is deliberately not a project: see gradle/version-module.gradle.
 include 'neoforge-1.21.1'
 include 'forge-1.20.1'
+
+// The production edition, PromptBridge.
+include 'promptbridge:neoforge-1.21.1'
+include 'promptbridge:forge-1.20.1'

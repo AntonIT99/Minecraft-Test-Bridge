@@ -65,7 +65,7 @@ public final class BridgeLifecycle
 
         try
         {
-            server = BridgeServer.start(port, BridgeSettings.token().orElse(null), BridgeRoutes.routes(version));
+            server = BridgeServer.start(port, "Test Bridge", BridgeSettings::allows, BridgeRoutes.routes(version));
         }
         catch (IOException failure)
         {

@@ -1,0 +1,130 @@
+// The production edition's build, for every Minecraft version. A module applies its ModDevGradle
+// plugin, then this; the loader version comes from the development edition's module of the same
+// name, so the two cannot drift apart.
+//
+// It compiles common/src/main, which both editions share, and common/src/prod. It never sees
+// common/src/dev: that is what keeps /quit and its like out of a production jar.
+
+apply plugin: 'java'
+apply plugin: 'idea'
+
+String promptId = 'promptbridge'
+String promptName = 'PromptBridge'
+String promptDescription = 'Lets an AI agent work inside Minecraft, on the client, the server or both. The production edition of Test Bridge. Off until enabled in its config file.'
+
+// The same extension under two names: the legacyforge plugin calls it legacyForge.
+def loader = extensions.findByName('neoForge') ?: extensions.getByName('legacyForge')
+
+version = mod_version
+group = mod_group_id
+
+base {
+    archivesName = "${promptId}-${project.name}"
+}
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(java_version as int)
+}
+
+sourceSets {
+    main.java.srcDir rootProject.file('common/src/main/java')
+    main.java.srcDir rootProject.file('common/src/prod/java')
+    // For GameVersion. The entry point next to it is the development edition's.
+    main.java.srcDir rootProject.file("${project.name}/src/main/java")
+    main.java.exclude 'dev/testbridge/TestBridgeMod.java'
+    test.java.srcDir rootProject.file('common/src/test/java')
+    test.java.srcDir rootProject.file('common/src/prodTest/java')
+}
+
+// Typed locals for the run blocks, where project properties do not resolve against RunModel.
+String clientPort = client_port
+String serverPort = server_port
+String world = providers.gradleProperty('quickPlayWorld').getOrElse('')
+File clientDirectory = file('run/client')
+File serverDirectory = file('run/server')
+
+loader.parchment {
+    mappingsVersion = parchment_mappings_version
+    minecraftVersion = parchment_minecraft_version
+}
+
+// Named so that a bare `./gradlew runClientBridge` or `runClient` still means Test Bridge alone.
+loader.runs {
+    configureEach {
+        logLevel = org.slf4j.event.Level.INFO
+        systemProperty 'terminal.ansi', 'true'
+    }
+
+    // The mod as an ordinary player gets it: off, unless run/client/config says otherwise.
+    promptClientOff {
+        client()
+        gameDirectory = clientDirectory
+        programArguments.addAll('--username', 'Player1')
+    }
+
+    promptClient {
+        client()
+        gameDirectory = clientDirectory
+        programArguments.addAll('--username', 'Player1', '--width', '1280', '--height', '800')
+        systemProperty 'promptbridge.enabled', 'true'
+        systemProperty 'promptbridge.port', clientPort
+        // -PquickPlayWorld=<folder in run/client/saves> goes straight into that world.
+        if (world)
+            programArguments.addAll('--quickPlaySingleplayer', world)
+    }
+
+    promptServer {
+        server()
+        gameDirectory = serverDirectory
+        programArgument '--nogui'
+        systemProperty 'promptbridge.enabled', 'true'
+        systemProperty 'promptbridge.port', serverPort
+    }
+}
+
+loader.mods.maybeCreate(promptId).sourceSet(sourceSets.main)
+loader.addModdingDependenciesTo(sourceSets.test)
+
+dependencies {
+    compileOnly "org.jetbrains:annotations:$version_jetbrains_annotations"
+    testImplementation platform("org.junit:junit-bom:$version_junit")
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.withType(ProcessResources).configureEach {
+    var replaceProperties = [
+            minecraft_version_range: minecraft_version_range,
+            loader_version_range   : loader_version_range,
+            mod_id                 : promptId,
+            mod_name               : promptName,
+            mod_license            : mod_license,
+            mod_version            : mod_version,
+            mod_authors            : mod_authors,
+            mod_description        : promptDescription,
+    ] + loaderProperties
+    inputs.properties replaceProperties
+    filesMatching([modMetadataFile]) {
+        expand replaceProperties
+    }
+}
+
+tasks.named('jar', Jar) {
+    manifest {
+        attributes([
+                'Implementation-Title'  : promptName,
+                'Implementation-Version': mod_version,
+        ])
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
+
+tasks.named('test', Test) {
+    useJUnitPlatform()
+    testLogging {
+        events 'failed'
+    }
+}

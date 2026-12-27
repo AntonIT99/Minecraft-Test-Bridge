@@ -10,6 +10,33 @@ and **Forge 1.20.1**. Shared by several mod projects of the same author:
 
 Read `README.md` first. It carries the reasoning this file does not repeat.
 
+## Two editions
+
+**Test Bridge is the full development edition. PromptBridge is the production edition.** One
+codebase, two mods:
+
+| Sources | Test Bridge | PromptBridge |
+| --- | --- | --- |
+| `common/src/main` | yes | yes |
+| `common/src/dev` | yes | no |
+| `common/src/prod` | no | yes |
+
+- **A new feature goes in `common/src/main`**, reachable through `SharedRoutes`, unless it is unsafe
+  or pointless in a real game. Then it goes in `common/src/dev`. `common/src/prod` holds only how
+  PromptBridge is configured and started.
+- PromptBridge runs on dedicated servers, where loading a client class is a crash. In shared code,
+  only reach `ClientThread`, `VanillaState` and `GameVersion` behind the `client` check. The build
+  cannot catch a mistake here; `runPromptServer` can.
+- Both contain `dev.testbridge.api`, so a mod's hooks work with either, and only one can be
+  installed at a time.
+- PromptBridge's own rules: off by default, token mandatory, loopback only; no setting weakens these.
+  Text from the game (chat, signs, books, names) reaches an agent as data and marked as such. World
+  changes are bounded, undoable and spread over ticks. Its 1.20.1 jar **is** reobfuscated.
+- It is built from `promptbridge/`, which takes its loader versions from Test Bridge's modules. It is
+  not published to the Maven repository.
+
+The rest of this file is about Test Bridge unless it says otherwise.
+
 ## Two versions, one tool
 
 | Module | Loader | Java | Artifact | Consumers |
@@ -39,7 +66,7 @@ script or a consuming mod's hook class does not care which version it is pointed
 2. **The bridge knows nothing about any consuming mod.** No mod id, no feature, no special case
    belongs in this repository. If Subnautica needs something, it needs a state source or an action
    of its own, through the public API.
-3. **The three gates stay.** Client dist (`FMLEnvironment.dist` on 1.20.1, whose `@Mod` has no `dist`
+3. **The three gates stay**, for Test Bridge. Client dist (`FMLEnvironment.dist` on 1.20.1, whose `@Mod` has no `dist`
    attribute), `FMLLoader.isProduction()`, and the `testbridge.port`
    property. No property may override the production check. Loopback stays spelled out as IPv4.
 4. **Anything touching game state runs on the client thread**, through `ClientThread` — or, for
@@ -80,6 +107,9 @@ Then prove it still drives a client on both versions, which `build` cannot. This
 ```powershell
 ./scripts/smoke-test.ps1 -Port 9877
 ```
+
+For PromptBridge, start `runPromptClient` and `runPromptServer` of both versions and run
+`scripts/smoke-test-promptbridge.ps1` against each; `promptbridge/README.md` has the details.
 
 If the change touches the API or `scripts/test-bridge.gradle`, also check the cross-project path,
 which is the one that breaks silently:

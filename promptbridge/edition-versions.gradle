@@ -1,0 +1,8 @@
+// Takes the versions from the development edition's module of the same name.
+var versions = new Properties()
+rootProject.file("${project.name}/gradle.properties").withReader('UTF-8') { versions.load(it) }
+versions.each { key, value ->
+    // What the production module sets for itself wins.
+    if (!project.hasProperty(key.toString()))
+        project.ext.set(key.toString(), value.toString())
+}

@@ -17,7 +17,7 @@ spotless {
     enforceCheck false
 
     java {
-        target 'common/src/*/java/**/*.java', 'neoforge-*/src/*/java/**/*.java', 'forge-*/src/*/java/**/*.java'
+        target 'common/src/*/java/**/*.java', 'neoforge-*/src/*/java/**/*.java', 'forge-*/src/*/java/**/*.java', 'promptbridge/*/src/*/java/**/*.java'
         toggleOffOn()
         importOrder(
             'com|io|net.minecraftforge|net.neoforged|org',
@@ -34,7 +34,7 @@ spotless {
 
     format 'misc', {
         target '*.gradle', '*.properties', '.gitignore', '*.md', 'docs/**/*.md', 'gradle/*.gradle', 'scripts/**/*.ps1', 'scripts/**/*.gradle',
-            'neoforge-*/*.gradle', 'neoforge-*/*.properties', 'forge-*/*.gradle', 'forge-*/*.properties'
+            'neoforge-*/*.gradle', 'neoforge-*/*.properties', 'forge-*/*.gradle', 'forge-*/*.properties', 'promptbridge/*.gradle', 'promptbridge/*/*.gradle', 'promptbridge/*/*.properties'
         trimTrailingWhitespace()
         endWithNewline()
     }

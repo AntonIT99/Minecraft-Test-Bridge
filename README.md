@@ -7,6 +7,9 @@ and mod state, quit.
 It is a tool, not content. It adds nothing to the game, it refuses to start outside a development
 environment, and a run that does not explicitly ask for it gets a mod that does nothing at all.
 
+There is also a production edition, **PromptBridge**, for letting an AI agent work inside a real
+game. It is built from the same code and lives in [promptbridge/](promptbridge/README.md).
+
 ## Two Minecraft versions
 
 One branch, one Gradle build, one module per Minecraft version:
@@ -200,7 +203,8 @@ distinguishes a bad request (400), a wrong state such as no world loaded (409) a
 | Endpoint | Method | What it does |
 | --- | --- | --- |
 | `/health` | GET | Answers while the client is still loading. `clientReady` turns true once the game loop has ticked — poll this rather than guessing a start-up time. |
-| `/state` | GET | The whole state: client, world, player, loaded mods, and every registered state source. `?sources=a,b` narrows to named sources, `?vanilla=false` drops everything but them. |
+| `/capabilities` | GET | What can be reached right now: `client`, and `server` as `none` or `integrated`. |
+| `/state` | GET | The whole state: client, world, player, integrated server, loaded mods, and every registered state source. `?sources=a,b` narrows to named sources, `?vanilla=false` drops everything but them. |
 | `/sources` | GET | The names a consuming mod has registered, state sources and actions. |
 | `/command` | POST | Runs a chat command. `?command=time+set+noon`, or the command as the request body. A leading `/` is optional. |
 | `/screenshot` | POST | Writes a PNG into the run's `screenshots` folder and answers with its absolute path, size and pixel dimensions. `?name=` sets the file name. |
@@ -306,7 +310,9 @@ write before answering, so a 200 means the PNG is on disk, not that one was requ
 | Path | What is there |
 | --- | --- |
 | `common/src/main/java/dev/testbridge/api` | The public API. The part that matters, and the part to keep stable. |
-| `common/src/main/java/dev/testbridge/internal` | The HTTP server, the JSON writer, the client-thread plumbing, the vanilla half of the state. |
+| `common/src/main/java/dev/testbridge/internal` | What both editions share: the HTTP server, the JSON writer, the thread plumbing, the state. |
+| `common/src/dev/java` | What only Test Bridge has: its gates, and endpoints such as `/world`, `/input` and `/quit`. |
+| `common/src/prod/java`, `promptbridge/` | PromptBridge, the production edition. |
 | `common/src/test/java` | Unit tests for the JSON writer and the registry, which need no game. Both modules run them. |
 | `neoforge-1.21.1`, `forge-1.20.1` | One module per Minecraft version: the entry point, `GameVersion`, the mod metadata, the version numbers. |
 | `gradle/version-module.gradle` | The build both modules share, and why `common` is not a project of its own. |

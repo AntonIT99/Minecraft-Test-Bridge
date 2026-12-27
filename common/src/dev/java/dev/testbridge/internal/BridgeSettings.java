@@ -1,5 +1,7 @@
 package dev.testbridge.internal;
 
+import com.sun.net.httpserver.HttpExchange;
+
 import java.util.Locale;
 import java.util.Optional;
 
@@ -53,9 +55,14 @@ public final class BridgeSettings
         return Optional.of(port);
     }
 
-    public static Optional<String> token()
+    /** Whether the request carries the token, as a header or a query parameter, if one is set. */
+    static boolean allows(HttpExchange exchange)
     {
-        return Optional.ofNullable(trimmed(TOKEN));
+        String expected = trimmed(TOKEN);
+        if (expected == null)
+            return true;
+        String presented = exchange.getRequestHeaders().getFirst(TOKEN_HEADER);
+        return BridgeServer.secretMatches(presented != null ? presented : HttpSupport.query(exchange).get("token"), expected);
     }
 
     public static boolean keepPauseOnLostFocus()

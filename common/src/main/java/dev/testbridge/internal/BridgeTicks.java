@@ -23,8 +23,8 @@ public final class BridgeTicks
         return TICKS.get();
     }
 
-    /** Called once a tick has happened, by {@link BridgeLifecycle#endClientTick()}. */
-    static void increment()
+    /** Called once a tick has happened. */
+    public static void increment()
     {
         TICKS.incrementAndGet();
     }
