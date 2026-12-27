@@ -43,6 +43,9 @@ final class McpEndpoint
     /** The tools only change with the installed jar, but a restart should not leave old ones cached for long. */
     private static final long CACHE_MILLIS = 60_000L;
 
+    /** A building's worth of patterns and positions. */
+    private static final int MAX_BODY_BYTES = 1024 * 1024;
+
     private static final int PARSE_ERROR = -32700;
     private static final int INVALID_REQUEST = -32600;
     private static final int METHOD_NOT_FOUND = -32601;
@@ -70,7 +73,7 @@ final class McpEndpoint
         String id = "null";
         try
         {
-            JsonObject message = parse(HttpSupport.body(exchange));
+            JsonObject message = parse(HttpSupport.body(exchange, MAX_BODY_BYTES));
             String method = string(message, "method");
             if (!message.has("id") && method != null)
             {

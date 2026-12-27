@@ -73,4 +73,49 @@ if ($Side -eq 'client')
     $answer = Invoke-Mcp 'tools/call' @{ name = 'run_action'; arguments = @{ name = 'no-such-action' } }
     Assert-Equal $true $answer.isError 'MCP reports an unknown action'
 }
+function Invoke-Tool([string] $Name, [hashtable] $Arguments = @{})
+{
+    $answer = Invoke-Mcp 'tools/call' @{ name = $Name; arguments = $Arguments }
+    if ($answer.isError) { throw "${Name}: $($answer.content[0].text)" }
+    $answer.content[0].text | ConvertFrom-Json -AsHashtable
+}
+
+function Get-Counts { (Invoke-Tool 'read_blocks' $area).counts }
+
+if ($server -eq 'none') { Write-Host 'Passed'; return }
+
+# Building, high up in the air and undone at the end.
+$area = @{ from = 990, 200, 990; to = 1015, 215, 1015; counts_only = $true }
+$volume = 26 * 16 * 26
+Assert-Equal $volume (Get-Counts)['minecraft:air'] 'air before building'
+
+$house = Invoke-Tool 'place_blocks' @{ shapes = @(
+        @{ shape = 'box'; block = 'minecraft:stone'; from = 1000, 200, 1000; to = 1009, 205, 1009; fill = 'hollow' }
+        @{ shape = 'line'; block = 'minecraft:oak_fence'; from = 995, 200, 995; to = 997, 200, 995 }
+        @{ shape = 'blocks'; block = 'minecraft:chest{Items:[{Slot:0b,id:"minecraft:diamond",Count:3b,count:3}]}'; positions = @(, @(1002, 201, 1002)) }
+        @{ shape = 'blocks'; block = 'minecraft:wall_torch[facing=west]'; positions = @(, @(999, 202, 1004)) }
+        @{ shape = 'pattern'; from = 1012, 200, 1000; palette = @{ g = 'minecraft:gold_block'; d = 'minecraft:dirt' }; layers = @(@('ggg', 'g g'), @(, ' d')) }
+    ) }
+Assert-Equal 'done' $house.status 'edit status'
+$counts = Get-Counts
+Assert-Equal 344 $counts['minecraft:stone'] 'stone in the hollow box'
+Assert-Equal 5 $counts['minecraft:gold_block'] 'gold in the pattern'
+Assert-Equal 1 $counts['minecraft:oak_fence[east=true,north=false,south=false,waterlogged=false,west=true]'] 'joined fence'
+
+$fence = Invoke-Tool 'read_blocks' @{ from = 995, 200, 995; to = 998, 201, 995 }
+Assert-Equal '0 1 2 3' $fence.layers[0].rows[0] 'row of the fence'
+$surface = Invoke-Tool 'read_surface' @{ from = 1000, 1000; to = 1013, 1000 }
+Assert-Equal '205*10' $surface.heights[0].Split(' ')[0] 'roof height'
+
+Invoke-Tool 'place_blocks' @{ shapes = @(@{ shape = 'box'; block = 'minecraft:glass'; from = 999, 200, 999; to = 1010, 206, 1010 }) } | Out-Null
+Assert-Equal 1008 (Get-Counts)['minecraft:glass'] 'glass over everything'
+Assert-Equal 'undone' (Invoke-Tool 'undo_edit').status 'first undo'
+$again = Get-Counts
+foreach ($name in $counts.Keys) { if ($again[$name] -ne $counts[$name]) { throw "undo: $name was $($counts[$name]) and is $($again[$name])" } }
+Assert-Equal $counts.Count $again.Count 'kinds of blocks after undo'
+Assert-Equal 'undone' (Invoke-Tool 'undo_edit').status 'second undo'
+Assert-Equal $volume (Get-Counts)['minecraft:air'] 'air after undoing everything'
+
+$answer = Invoke-Mcp 'tools/call' @{ name = 'place_blocks'; arguments = @{ shapes = @(@{ shape = 'box'; block = 'minecraft:nope'; from = 0, 0, 0; to = 1, 1, 1 }) } }
+Assert-Equal $true $answer.isError 'an unknown block is refused'
 Write-Host 'Passed'

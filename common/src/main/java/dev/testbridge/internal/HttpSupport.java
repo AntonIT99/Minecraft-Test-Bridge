@@ -46,11 +46,16 @@ public final class HttpSupport
 
     public static String body(HttpExchange exchange) throws IOException
     {
+        return body(exchange, MAX_BODY_BYTES);
+    }
+
+    static String body(HttpExchange exchange, int limit) throws IOException
+    {
         try (InputStream input = exchange.getRequestBody())
         {
-            byte[] bytes = input.readNBytes(MAX_BODY_BYTES + 1);
-            if (bytes.length > MAX_BODY_BYTES)
-                throw new BridgeException(413, "Request body larger than " + MAX_BODY_BYTES + " bytes");
+            byte[] bytes = input.readNBytes(limit + 1);
+            if (bytes.length > limit)
+                throw new BridgeException(413, "Request body larger than " + limit + " bytes");
             return new String(bytes, StandardCharsets.UTF_8);
         }
     }
