@@ -146,6 +146,24 @@ Test-Step 'POST /action runs a registered action' {
     'echoed on the client thread'
 }
 
+Test-Step 'POST /mcp runs the same action for an agent' {
+    $version = '2026-07-28'
+    $body = @{
+        jsonrpc = '2.0'; id = 1; method = 'tools/call'
+        params = @{
+            name = 'run_action'; arguments = @{ name = 'demo.echo'; parameters = @{ text = 'hello agent' } }
+            _meta = @{ 'io.modelcontextprotocol/protocolVersion' = $version; 'io.modelcontextprotocol/clientCapabilities' = @{} }
+        }
+    } | ConvertTo-Json -Depth 8
+    $mcpHeaders = $headers + @{ 'MCP-Protocol-Version' = $version; 'Mcp-Method' = 'tools/call'; 'Mcp-Name' = 'run_action' }
+    $answer = (Invoke-RestMethod "$base/mcp" -Method Post -Headers $mcpHeaders -ContentType 'application/json' -Body $body -TimeoutSec 30).result
+    $text = $answer.content[0].text
+    if ($answer.isError) { throw $text }
+    $echo = ($text | ConvertFrom-Json).result.echo
+    if ($echo -ne 'hello agent') { throw "echo was '$echo'" }
+    'echoed through run_action'
+}
+
 Test-Step 'an unknown endpoint is a 404, not a prefix match' {
     try
     {

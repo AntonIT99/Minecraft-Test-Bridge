@@ -51,4 +51,26 @@ Assert-Equal ($Side -eq 'client') ($null -ne $state.client) 'client state presen
 Assert-Equal ([bool] $InWorld) ($null -ne $state.player) 'player present'
 Assert-Equal ($server -ne 'none') ($null -ne $state.server) 'server state present'
 if ($state.server) { Assert-Equal $true ($state.server.dimensions -contains 'minecraft:overworld') 'overworld loaded' }
+
+function Invoke-Mcp([string] $Method, [hashtable] $Params = @{})
+{
+    $version = '2026-07-28'
+    $Params._meta = @{ 'io.modelcontextprotocol/protocolVersion' = $version; 'io.modelcontextprotocol/clientCapabilities' = @{} }
+    $headers = $auth + @{ 'MCP-Protocol-Version' = $version; 'Mcp-Method' = $Method }
+    if ($Params.name) { $headers['Mcp-Name'] = $Params.name }
+    $body = @{ jsonrpc = '2.0'; id = 1; method = $Method; params = $Params } | ConvertTo-Json -Depth 8
+    (Invoke-RestMethod "$base/mcp" -Method Post -Headers $headers -ContentType 'application/json' -Body $body -TimeoutSec 15).result
+}
+
+$tools = (Invoke-Mcp 'tools/list').tools.name
+Assert-Equal ($Side -eq 'client') ($tools -contains 'run_action') 'MCP offers run_action'
+$answer = Invoke-Mcp 'tools/call' @{ name = 'get_state'; arguments = @{} }
+Assert-Equal $false $answer.isError 'MCP get_state failed'
+$mcpState = $answer.content[0].text | ConvertFrom-Json
+Assert-Equal ([bool] $InWorld) ($null -ne $mcpState.player) 'MCP player present'
+if ($Side -eq 'client')
+{
+    $answer = Invoke-Mcp 'tools/call' @{ name = 'run_action'; arguments = @{ name = 'no-such-action' } }
+    Assert-Equal $true $answer.isError 'MCP reports an unknown action'
+}
 Write-Host 'Passed'

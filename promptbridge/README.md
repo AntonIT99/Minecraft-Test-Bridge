@@ -32,7 +32,25 @@ They share classes, so only one can be installed at a time.
 1. Put the jar in the `mods` folder and start the game once.
 2. In `config/promptbridge.properties`, set `enabled=true` and restart. The `token` in that file was
    generated on the first start.
-3. Send requests to `http://127.0.0.1:9880` with the header `Authorization: Bearer <token>`.
+3. Connect Claude Code while the game runs, with the token from that file:
+
+```powershell
+claude mcp add --transport http minecraft http://127.0.0.1:9880/mcp --header "Authorization: Bearer <token>"
+```
+
+Then ask Claude about the game. It gets these tools:
+
+| Tool | What it does | Where |
+| --- | --- | --- |
+| `get_capabilities` | Whether there is a client, and which server | Client, server |
+| `get_state` | World, player and server, plus what mods report | Client, server |
+| `list_extensions` | The state sources and actions mods add | Client |
+| `run_action` | Runs an action a mod provides | Client |
+
+`/mcp` speaks protocol version 2026-07-28 and the older 2025-11-25 and 2025-06-18. Any agent that
+supports MCP over HTTP with a custom header can use it.
+
+Scripts can use the plain endpoints instead, at `http://127.0.0.1:9880` with the same header.
 
 A client and a dedicated server on the same machine need different `port` values.
 
@@ -41,12 +59,14 @@ A client and a dedicated server on the same machine need different `port` values
 | `GET /health` | Mod and Minecraft version, and the endpoints |
 | `GET /capabilities` | `client`: whether there is a client. `server`: `none`, `integrated` or `dedicated`. |
 | `GET /state` | Client, world and player as in Test Bridge, plus `server`. A missing side is `null`. |
+| `POST /mcp` | The tools above, for agents |
 | `GET /sources`, `POST /action` | As in Test Bridge. Sources and actions run on the client thread, so a dedicated server has neither yet. |
 
 ## Safety
 
 - **Off by default**, and a config file that cannot be understood keeps it off.
 - **The token is mandatory.** Anyone who has it can use the bridge, so keep the file private.
+- **Web pages are kept out**: a request with a foreign `Host` or `Origin` is refused.
 - **Loopback only.** For a server on another machine, use an SSH tunnel to its loopback port.
 
 ## Development

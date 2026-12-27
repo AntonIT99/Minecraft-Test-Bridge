@@ -24,6 +24,8 @@ codebase, two mods:
 - **A new feature goes in `common/src/main`**, reachable through `SharedRoutes`, unless it is unsafe
   or pointless in a real game. Then it goes in `common/src/dev`. `common/src/prod` holds only how
   PromptBridge is configured and started.
+- **A shared feature is also an MCP tool**, listed in `SharedRoutes.tools()`. Offer a tool only on a
+  side where it can work.
 - PromptBridge runs on dedicated servers, where loading a client class is a crash. In shared code,
   only reach `ClientThread`, `VanillaState` and `GameVersion` behind the `client` check. The build
   cannot catch a mistake here; `runPromptServer` can.
@@ -73,7 +75,8 @@ script or a consuming mod's hook class does not care which version it is pointed
    world operations only, through `ClientTickQueue`. The README says why those are two different
    paths; do not merge them without re-measuring.
 5. **No new runtime dependency.** The JDK brings the HTTP server, and `JsonWriter` is the whole
-   JSON story. A library here would land in four other projects' development classpaths.
+   JSON-writing story; `/mcp` reads JSON with Gson, which Minecraft itself brings. A
+   library here would land in four other projects' development classpaths.
 6. **Measured, not assumed.** Several comments in this code record a measurement — the IPv6
    loopback, the world-loading deadlock, the asynchronous screenshot write. Keep that habit, and
    keep the comment with the code it explains.

@@ -61,7 +61,7 @@ public final class BridgeRoutes
             return cachedRoutes;
         Map<String, HttpHandler> routes = new LinkedHashMap<>();
         routes.put("/health", exchange -> health(exchange, version));
-        routes.putAll(new SharedRoutes(true, BridgeRoutes::integratedServer, BridgeSettings.timeoutMillis()).routes());
+        routes.putAll(new SharedRoutes(true, BridgeRoutes::integratedServer, BridgeSettings.timeoutMillis()).routes("Test Bridge", version));
         routes.put("/command", BridgeRoutes::command);
         routes.put("/screenshot", BridgeRoutes::screenshot);
         routes.put("/input", BridgeInput::handle);

@@ -70,6 +70,15 @@ class BridgeServerTest
         assertFalse(BridgeServer.hostIsLocal("127.example.com"));
     }
 
+    @Test
+    void onlyLocalPagesAreServed()
+    {
+        assertTrue(BridgeServer.originIsLocal(null));
+        assertTrue(BridgeServer.originIsLocal("http://localhost:3000"));
+        assertFalse(BridgeServer.originIsLocal("https://example.com"));
+        assertFalse(BridgeServer.originIsLocal("null"));
+    }
+
     private int status(String path, String authorization) throws Exception
     {
         HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + server.port() + path));

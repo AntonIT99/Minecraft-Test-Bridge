@@ -86,7 +86,7 @@ public final class PromptLifecycle
     {
         Map<String, HttpHandler> routes = new LinkedHashMap<>();
         routes.put("/health", exchange -> health(exchange, routes));
-        routes.putAll(new SharedRoutes(onClient, () -> minecraftServer, TIMEOUT_MILLIS).routes());
+        routes.putAll(new SharedRoutes(onClient, () -> minecraftServer, TIMEOUT_MILLIS).routes("PromptBridge", version));
         try
         {
             bridge = BridgeServer.start(settings.port(), "PromptBridge", PromptLifecycle::isAuthorized, routes);

@@ -130,6 +130,13 @@ public final class BridgeServer
                     HttpSupport.respondError(exchange, 403, "Unexpected Host header");
                     return;
                 }
+                if (!originIsLocal(exchange.getRequestHeaders().getFirst("Origin")))
+                {
+                    // The other signature: a page posting straight to 127.0.0.1 has a local Host,
+                    // but the browser names the page it came from.
+                    HttpSupport.respondError(exchange, 403, "Unexpected Origin header");
+                    return;
+                }
                 if (!authorized.test(exchange))
                 {
                     HttpSupport.respondError(exchange, 401, "Missing or wrong token");
@@ -155,6 +162,15 @@ public final class BridgeServer
                 exchange.close();
             }
         };
+    }
+
+    /** Only browsers send an origin, so callers without one are fine. */
+    static boolean originIsLocal(String origin)
+    {
+        if (origin == null)
+            return true;
+        int scheme = origin.indexOf("://");
+        return scheme > 0 && hostIsLocal(origin.substring(scheme + 3));
     }
 
     static boolean hostIsLocal(String host)
