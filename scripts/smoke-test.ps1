@@ -86,6 +86,14 @@ if (-not $health -or -not $health.clientReady)
 }
 Write-Host ("  PASS  client ready - bridge {0}, endpoints: {1}" -f $health.version, ($health.endpoints -join ' ')) -ForegroundColor Green
 
+# Every step from here on changes the game, and the last one quits it. The port may belong to someone
+# else's client, such as one on another computer behind a tunnel; only this repository's has the demo.
+if ((Invoke-Bridge -Path 'sources').actions -notcontains 'demo.echo')
+{
+    Write-Host "  FAIL  the client on port $Port is not the one of this repository; nothing was changed in it" -ForegroundColor Red
+    exit 1
+}
+
 Test-Step 'POST /world creates a flat world' {
     $result = Invoke-Bridge -Path 'world' -Method POST -Query @{
         name = 'testbridge-smoke'; preset = 'flat'; gamemode = 'creative'; difficulty = 'peaceful'; recreate = 'true'; seed = '1'
