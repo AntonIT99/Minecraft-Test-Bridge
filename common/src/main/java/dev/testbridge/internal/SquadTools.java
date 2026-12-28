@@ -54,6 +54,9 @@ final class SquadTools
     private static final double MIN_FOLLOW_RANGE = 32;
     private static final int MAX_VEHICLES_PER_CALL = 32;
     private static final int MAX_CREW = 16;
+    /** Guns reach further than bows, and what weighs tons rolls on a while before it stops. */
+    private static final double VEHICLES_ATTACK = 64;
+    private static final double VEHICLES_DEFEND = 48;
 
     private static final String POINT = "{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"minItems\":3,\"maxItems\":3,\"description\":\"%s\"}";
     private static final String NAMES = "{\"type\":\"array\",\"minItems\":1,\"items\":{\"type\":\"string\"},\"description\":\"%s\"}";
@@ -90,7 +93,7 @@ final class SquadTools
         "position":%s,\
         "target":{"type":"string","description":"For follow: a player's or squad's name. For the others whom to fight: squad names separated by commas, or a selector such as @e[type=villager,distance=..50]. Default: every squad of another side. \
         Players are only attacked if this names them; ask them first."},\
-        "engage":{"type":"number","minimum":0,"maximum":128,"description":"How close an enemy has to come to be fought, in blocks. Default: 24 for attack, 16 for advance and hold, 12 for follow, 0 for move."},\
+        "engage":{"type":"number","minimum":0,"maximum":128,"description":"How close an enemy has to come to be fought, in blocks. Default: 24 for attack, 16 for advance and hold, 12 for follow, 0 for move; with vehicles 64 for attack, 48 for advance and hold."},\
         "speed":{"type":"number","minimum":0.3,"maximum":2.5,"description":"1 is the mob's own walking speed. Default: 1."},\
         %s}}"""
         .formatted(NAMES.formatted("Who gets the order. Several squads go to places side by side."), POINT.formatted("[x, y, z], for move, advance and hold."),
@@ -255,7 +258,7 @@ final class SquadTools
         Vec3 facing = facing(arguments, new Vec3(0, 0, 1));
         Formation formation = formation(arguments, Formation.BLOCK);
         double spacing = spacing(arguments, units);
-        Squad.Order hold = new Squad.Order(Squad.Kind.HOLD, middle, 16, null, null, formation, spacing, facing, 1, null);
+        Squad.Order hold = new Squad.Order(Squad.Kind.HOLD, middle, engage(Squad.Kind.HOLD, units.stream().anyMatch(unit -> unit.vehicle() != null)), null, null, formation, spacing, facing, 1, null);
         boolean isNew = squad == null;
         if (isNew)
             squad = new Squad(name, side, level, hold);
@@ -494,13 +497,7 @@ final class SquadTools
         boolean goes = kind == Squad.Kind.MOVE || kind == Squad.Kind.ADVANCE;
         if (goes && !arguments.has("position"))
             throw new BridgeException(400, kind.name().toLowerCase(Locale.ROOT) + " needs a position");
-        double engage = arguments.has("engage") ? arguments.number("engage", 0, 128) : switch (kind)
-        {
-            case ATTACK -> 24;
-            case ADVANCE, HOLD -> 16;
-            case FOLLOW -> 12;
-            default -> 0;
-        };
+        Double engage = arguments.has("engage") ? arguments.number("engage", 0, 128) : null;
         double speed = arguments.has("speed") ? arguments.number("speed", 0.3, 2.5) : 1;
 
         Vec3 position = null;
@@ -545,7 +542,8 @@ final class SquadTools
             Vec3 facing = facing(arguments, way.length() < 3 ? before : way.normalize());
             Vec3 place = position != null ? Squad.at(position, facing, new double[]{shift + widths[index] / 2, 0}) : kind == Squad.Kind.HOLD ? center : null;
             shift += widths[index];
-            squad.order = new Squad.Order(kind, place, engage, enemySquads, enemies, formations[index], spacings[index], facing, speed, target);
+            squad.order = new Squad.Order(kind, place, engage == null ? engage(kind, !squad.vehicles.isEmpty()) : engage, enemySquads, enemies, formations[index], spacings[index], facing, speed,
+                target);
             if (place != null)
                 squad.form(place, facing);
             else
@@ -553,6 +551,17 @@ final class SquadTools
         }
         all.update();
         return report(all, addressed, List.of(), List.of());
+    }
+
+    private static double engage(Squad.Kind kind, boolean vehicles)
+    {
+        return switch (kind)
+        {
+            case ATTACK -> vehicles ? VEHICLES_ATTACK : 24;
+            case ADVANCE, HOLD -> vehicles ? VEHICLES_DEFEND : 16;
+            case FOLLOW -> 12;
+            default -> 0;
+        };
     }
 
     private static String remove(Squads all, ToolArguments arguments)

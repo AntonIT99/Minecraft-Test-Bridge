@@ -130,8 +130,8 @@ bridge there.
   squad member with a `vehicle` and a `crew` spawns as one unit: the first mob drives, the others man
   the guns, and one of the crew takes over when the driver dies. In a scene a vehicle is an actor
   that follows its track exactly, while its riders aim and fire.
-- How a vehicle drives and shoots is up to its mod. The bridge only fires with a clear line that no
-  ally stands in.
+- How a vehicle drives and shoots is up to its mod. Guns aim at the vehicle an enemy sits in, not at the
+  enemy, whom its armour may protect. The bridge only fires with a clear line that no ally stands in.
 - For mod authors: [the extension API](../README.md#the-extension-api).
 
 ### Pictures

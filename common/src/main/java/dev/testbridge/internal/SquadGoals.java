@@ -221,7 +221,7 @@ final class SquadGoals
             ride = member.ride;
             Squad.Order order = member.squad.order;
             LivingEntity target = mob.getTarget() != null && mob.getTarget().isAlive() ? mob.getTarget() : null;
-            Vec3 aim = target == null ? null : target.getBoundingBox().getCenter();
+            Vec3 aim = target == null ? null : Vehicles.aimAt(target);
             if (--next <= 0)
             {
                 next = AIM_TICKS;

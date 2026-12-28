@@ -457,7 +457,7 @@ final class Performance
         mob.setYHeadRot(snap ? head : turn(mob.getYHeadRot(), head, HEAD_TURN));
         Vehicles.Ride ride = Vehicles.of(mob);
         if (ride != null && ride.hasWork())
-            Vehicles.operate(ride, mob, null, 1, target, player.fires && target != null && started && !still);
+            Vehicles.operate(ride, mob, null, 1, gunTarget(player, target), player.fires && target != null && started && !still);
         mob.setXRot(snap ? pitch : mob.getXRot() + Mth.clamp(pitch - mob.getXRot(), -HEAD_TURN, HEAD_TURN));
     }
 
@@ -477,6 +477,13 @@ final class Performance
         }
         Entity other = onStage.get(look.target());
         return other == null ? null : other.getEyePosition();
+    }
+
+    /** A look goes to the eyes, but a vehicle's gun goes for the hull. */
+    private Vec3 gunTarget(Player player, Vec3 target)
+    {
+        Entity other = target == null || player.look.target() == null ? null : onStage.get(player.look.target());
+        return other == null ? target : Vehicles.aimAt(other);
     }
 
     private static float yaw(double x, double z)

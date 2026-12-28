@@ -88,8 +88,8 @@ final class Vehicles
         return new VehicleProvider.Place(level.dimension().location().toString(), at.x, at.y, at.z, yaw, pitch);
     }
 
-    /** @return the ride of a mob, or {@code null} if it is in no mod's vehicle */
-    static Ride of(Mob mob)
+    /** @return the ride of a mob or player, or {@code null} if it is in no mod's vehicle */
+    static Ride of(Entity mob)
     {
         if (!mob.isPassenger())
             return null;
@@ -100,6 +100,17 @@ final class Vehicles
                 return new Ride(provider, seat.get());
         }
         return null;
+    }
+
+    /**
+     * Where a vehicle's gun aims to hit someone. A crew may be out of harm's way behind its armour: guns aimed at the
+     * men in a closed tank spent every shell on a gunner who could not be hurt.
+     */
+    static Vec3 aimAt(Entity target)
+    {
+        Ride ride = of(target);
+        Entity vehicle = ride == null || !(target.level() instanceof ServerLevel level) ? null : level.getEntity(ride.seat().vehicle());
+        return (vehicle == null ? target : vehicle).getBoundingBox().getCenter();
     }
 
     static int seats(VehicleProvider provider, Entity vehicle)
