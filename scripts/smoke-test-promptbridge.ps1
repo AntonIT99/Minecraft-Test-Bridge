@@ -243,7 +243,62 @@ Assert-Equal $null $scenes.last.problems 'without problems'
 $results = (Invoke-Tool 'run_commands' @{ commands = 'execute if entity @e[tag=scene.actor]', 'execute if block 1010 202 1012 minecraft:air' }).results
 Assert-Equal $false $results[0].success 'the actor is gone'
 Assert-Equal $true $results[1].success 'and the place put back'
+if ($Side -eq 'client')
+{
+    # avi, because not every computer has ffmpeg.
+    $video = (Invoke-Tool 'record_scene' @{ name = 'smoke'; height = 480; fps = 25; format = 'avi' }).video
+    $deadline = (Get-Date).AddSeconds(60)
+    do { Start-Sleep -Milliseconds 300; $scenes = Invoke-Tool 'get_scenes' } until ($scenes.last.video.status -like 'saved*' -or $scenes.last.video.error -or (Get-Date) -gt $deadline)
+    Assert-Equal 'saved' $scenes.last.video.status 'video status'
+    Assert-Equal $scenes.last.seconds $scenes.last.video.secondsWritten 'length of the video'
+    Assert-Equal $true ((Get-Item $video.file).Length -gt 100000) 'the video has pictures'
+    Remove-Item $video.file
+}
 Assert-Equal 'smoke' (Invoke-Tool 'delete_scene' @{ name = 'smoke' }).deleted 'scene deleted'
+
+# A build, kept as a file, placed again turned, and undone.
+$corner = 1010, 210, 990
+Invoke-Tool 'place_blocks' @{
+    origin = $corner
+    shapes = @(
+        @{ shape = 'box'; block = 'minecraft:stone'; from = 0, 0, 0; to = 2, 2, 0 }
+        @{ shape = 'blocks'; block = 'minecraft:chest[facing=south]{Items:[{Slot:0b,id:"minecraft:diamond",Count:3b,count:3}]}'; positions = @(, @(2, 0, 1)) }
+    )
+    entities = @(@{ entity = 'minecraft:item_frame'; position = 0, 1, 1; facing = 'south'; item = 'minecraft:clock' })
+} | Out-Null
+$saved = Invoke-Tool 'save_build' @{ name = 'smoke'; from = $corner; to = 1012, 212, 991; description = 'Smoke'; replace = $true }
+Assert-Equal '3x3x2' $saved.size 'size of the build'
+Assert-Equal 10 $saved.blocks 'blocks in the build'
+Assert-Equal 1 $saved.entityCount 'decorations in the build'
+Assert-Equal $true (Invoke-Mcp 'tools/call' @{ name = 'save_build'; arguments = @{ name = 'smoke'; from = $corner; to = 1012, 212, 991 } }).isError 'a build is not overwritten unasked'
+Assert-Equal 'Smoke' (Invoke-Tool 'get_builds').builds.Where({ $_.name -eq 'smoke' })[0].description 'the build is listed'
+$placed = Invoke-Tool 'place_blocks' @{ shapes = @(@{ shape = 'build'; name = 'smoke'; target = 992, 210, 1004; rotate = 90 }) }
+Assert-Equal 10 $placed.blocksChanged 'blocks of the build placed'
+Assert-Equal 1 $placed.entitiesPlaced 'decorations of the build placed'
+$results = (Invoke-Tool 'run_commands' @{ commands = 'execute if block 992 210 1006 minecraft:chest[facing=west]{Items:[{id:"minecraft:diamond"}]}', 'execute if block 993 212 1004 minecraft:stone', 'execute if entity @e[type=item_frame,x=992,y=211,z=1004,dx=0,dy=0,dz=0]' }).results
+Assert-Equal $true $results[0].success 'the chest turned, with its contents'
+Assert-Equal $true $results[1].success 'the wall turned'
+Assert-Equal $true $results[2].success 'the frame turned'
+Assert-Equal 'undone' (Invoke-Tool 'undo_edit').status 'undo of the placed build'
+Assert-Equal 'smoke' (Invoke-Tool 'delete_build' @{ name = 'smoke' }).deleted 'build deleted'
+
+# A snapshot takes back what undo cannot: commands, deaths and what came since.
+$place = @{ from = 1008, 209, 989; to = 1015, 214, 992 }
+Invoke-Tool 'run_commands' @{ commands = @('summon minecraft:cow 1010.5 213 990.5 {NoAI:1b,NoGravity:1b,Tags:["smoke-old"],CustomName:''"Smoke"''}') } | Out-Null
+$saved = Invoke-Tool 'save_snapshot' (@{ name = 'smoke'; entities = 'all'; replace = $true } + $place)
+Assert-Equal 2 $saved.entityCount 'cow and frame in the snapshot'
+Invoke-Tool 'run_commands' @{ commands = 'data remove block 1012 210 991 Items', 'fill 1010 210 990 1011 212 990 minecraft:air', 'kill @e[tag=smoke-old]', 'summon minecraft:pig 1013.5 213 990.5 {NoAI:1b,NoGravity:1b,Tags:["smoke-new"]}' } | Out-Null
+$restored = Invoke-Tool 'restore_snapshot' @{ name = 'smoke' }
+Assert-Equal 'done' $restored.status 'snapshot restored'
+$check = 'execute if block 1012 210 991 minecraft:chest{Items:[{id:"minecraft:diamond"}]}', 'execute if block 1010 212 990 minecraft:stone', 'execute if entity @e[tag=smoke-old,name=Smoke]', 'execute unless entity @e[tag=smoke-new]'
+$results = (Invoke-Tool 'run_commands' @{ commands = $check }).results
+foreach ($index in 0..3) { Assert-Equal $true $results[$index].success "after restoring: $($check[$index])" }
+Assert-Equal 'undone' (Invoke-Tool 'undo_edit').status 'undo of the restoring'
+$results = (Invoke-Tool 'run_commands' @{ commands = $check }).results
+foreach ($index in 0..3) { Assert-Equal $false $results[$index].success "after undoing it: $($check[$index])" }
+Assert-Equal 'smoke' (Invoke-Tool 'delete_snapshot' @{ name = 'smoke' }).deleted 'snapshot deleted'
+Invoke-Tool 'run_commands' @{ commands = @('kill @e[tag=smoke-new]') } | Out-Null
+Assert-Equal 'undone' (Invoke-Tool 'undo_edit').status 'undo of the build'
 
 $removed = Invoke-Tool 'remove_squads' @{ squads = 'smoke-giants', 'smoke-birds', 'smoke-armed' }
 Assert-Equal 3 @($removed.squads.Where({ $_.removed })).Count 'squads removed'

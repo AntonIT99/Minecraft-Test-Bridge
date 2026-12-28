@@ -97,6 +97,9 @@ measurement that put world operations on that path holds there as well.
 The `.get()` on 1.20.1's `FLUID_TYPES` is there because Forge builds that registry late and exposes
 it as a `Supplier`.
 
+A saved build carries the version it was written in. 1.21.1 upgrades one from 1.20.1 with Minecraft's
+own data fixer; 1.20.1 refuses one from 1.21.1, because nothing can turn it back.
+
 **`ServerVersion`**, the same for calls a dedicated server needs. `GameVersion` names client classes,
 so it cannot be loaded there:
 
@@ -104,6 +107,8 @@ so it cannot be loaded there:
 | --- | --- | --- |
 | Save a block entity | `saveWithFullMetadata(registries)` | `saveWithFullMetadata()` |
 | Load a block entity | `loadWithComponents(tag, registries)` | `load(tag)` |
+| Read and write a compressed NBT file | `NbtIo` with a `Path` and an `NbtAccounter` | `NbtIo` with a `File` |
+| The game's folder | `getServerDirectory()`, a `Path` | `getServerDirectory()`, a `File` |
 | Hear how a command ended | `withCallback((success, result) -> ...)` | `withCallback((context, success, result) -> ...)`, called twice per command |
 | Read an item as in `/give` | `new ItemParser(registries).parse(reader)`, with components | `ItemParser.parseForItem(items, reader)`, with NBT |
 | Prepare a spawned mob | `EventHooks.finalizeMobSpawn` | `ForgeEventFactory.onFinalizeSpawn`, with an extra tag |

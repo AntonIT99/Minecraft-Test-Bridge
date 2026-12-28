@@ -7,12 +7,17 @@ import net.neoforged.neoforge.event.EventHooks;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.arguments.item.ItemParser;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtAccounter;
+import net.minecraft.nbt.NbtIo;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MobSpawnType;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.entity.BlockEntity;
+
+import java.io.IOException;
+import java.nio.file.Path;
 
 /**
  * The server-side counterpart of {@link GameVersion}: what the versions spell differently and a
@@ -22,6 +27,22 @@ final class ServerVersion
 {
     private ServerVersion()
     {}
+
+    /** The game's folder. */
+    static Path directory(MinecraftServer server)
+    {
+        return server.getServerDirectory().toAbsolutePath().normalize();
+    }
+
+    static CompoundTag readNbt(Path file) throws IOException
+    {
+        return NbtIo.readCompressed(file, NbtAccounter.unlimitedHeap());
+    }
+
+    static void writeNbt(CompoundTag tag, Path file) throws IOException
+    {
+        NbtIo.writeCompressed(tag, file);
+    }
 
     static CompoundTag save(BlockEntity entity)
     {

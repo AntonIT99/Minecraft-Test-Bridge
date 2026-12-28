@@ -29,6 +29,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.Supplier;
 
 /**
@@ -66,12 +67,13 @@ final class BuildTools
         "origin":%s,\
         "shapes":{"type":"array","description":"Placed in order; later ones overwrite earlier ones.","items":{\
         "type":"object","additionalProperties":false,"required":["shape"],"properties":{\
-        "shape":{"enum":["box","sphere","cylinder","line","blocks","pattern","copy"],"description":"box: from, to. sphere: center, radius. cylinder: upright, center (of its bottom layer), radius, height. line: from, to. blocks: positions. pattern: from (lowest, north-west corner), palette, layers. copy: from and to of what is there, and target, the lowest, north-west corner of the copy; decorations come along."},\
+        "shape":{"enum":["box","sphere","cylinder","line","blocks","pattern","copy","build"],"description":"box: from, to. sphere: center, radius. cylinder: upright, center (of its bottom layer), radius, height. line: from, to. blocks: positions. pattern: from (lowest, north-west corner), palette, layers. copy: from and to of what is there, and target, the lowest, north-west corner of the copy; decorations come along. build: name, one of get_builds, and target likewise."},\
         "block":{"type":"string","description":"As in /setblock: minecraft:oak_stairs[facing=east,half=top], optionally followed by {nbt}. minecraft:air clears. Not used by pattern."},\
+        "name":{"type":"string","description":"For build."},\
         "from":%s,"to":%s,"center":%s,"target":%s,\
-        "rotate":{"enum":[0,90,180,270],"description":"For pattern and copy: degrees clockwise, seen from above. Stairs, doors and the like turn too."},\
-        "mirror":{"enum":["x","z"],"description":"For pattern and copy: x swaps east and west, z swaps north and south. Happens before rotate."},\
-        "copy_air":{"type":"boolean","description":"For copy: also copy air, clearing what is there. Default: false."},\
+        "rotate":{"enum":[0,90,180,270],"description":"For pattern, copy and build: degrees clockwise, seen from above. Stairs, doors and the like turn too."},\
+        "mirror":{"enum":["x","z"],"description":"For pattern, copy and build: x swaps east and west, z swaps north and south. Happens before rotate."},\
+        "copy_air":{"type":"boolean","description":"For copy and build: also copy air, clearing what is there. Default: false."},\
         "repeat":{"type":"object","additionalProperties":false,"required":["times","step"],"properties":{"times":{"type":"integer","minimum":1,"maximum":256},"step":%s},"description":"Places the shape this many times, each step further: a row of windows, a flight of stairs."},\
         "radius":{"type":"integer","minimum":0,"maximum":128},\
         "height":{"type":"integer","minimum":1},\
@@ -151,18 +153,24 @@ final class BuildTools
     {
         MinecraftServer running = server();
         AreaReader reader = new AreaReader(running, level(running, arguments), box, mode);
+        run(reader, READ_TIMEOUT_MILLIS);
+        return JsonWriter.document(reader::write);
+    }
+
+    /** Has something read while the caller waits for it. */
+    void run(WorldJob reader, long timeoutMillis)
+    {
         jobs.submit(reader);
-        if (!reader.await(READ_TIMEOUT_MILLIS))
+        if (!reader.await(timeoutMillis))
         {
             reader.cancel();
             throw new BridgeException(504, "Reading took too long. Read a smaller area, or wait for a running edit; get_edits lists them");
         }
         if (reader.status() != WorldJob.Status.DONE)
             throw new BridgeException(500, reader.error());
-        return JsonWriter.document(reader::write);
     }
 
-    private static void checkSize(Shape box, int limit)
+    static void checkSize(Shape box, int limit)
     {
         if (box.longestSide() > MAX_SIDE)
             throw new BridgeException(400, "No side may be longer than " + MAX_SIDE + " blocks, and this has " + box.longestSide());
@@ -179,6 +187,7 @@ final class BuildTools
         Map<String, BlockEdit.Placement> parsed = new HashMap<>();
         List<BlockEdit.Part> parts = new ArrayList<>();
         long volume = 0;
+        Set<String> unknown = new TreeSet<>();
         int[] origin = arguments.has("origin") ? arguments.position("origin") : new int[3];
         for (ToolArguments entry : arguments.has("shapes") ? arguments.objects("shapes") : List.<ToolArguments>of())
         {
@@ -190,7 +199,7 @@ final class BuildTools
                 times = repeat.integer("times", 1, 256);
                 step = repeat.position("step");
             }
-            List<BlockEdit.Part> once = parts(entry, parsed, origin);
+            List<BlockEdit.Part> once = entry.string("shape").equals("build") ? List.of(saved(running, entry, parsed, unknown)) : parts(entry, parsed, origin);
             for (int time = 0; time < times; time++)
                 for (BlockEdit.Part part : once)
                 {
@@ -199,7 +208,7 @@ final class BuildTools
                     if (volume > MAX_CELLS)
                         throw new BridgeException(400, "One edit may cover at most " + MAX_CELLS + " blocks; split it");
                     Shape shape = part.shape().moved(origin[0] + time * step[0], origin[1] + time * step[1], origin[2] + time * step[2]);
-                    parts.add(new BlockEdit.Part(shape, part.blocks(), part.replaces(), part.copy()));
+                    parts.add(new BlockEdit.Part(shape, part.blocks(), part.replaces(), part.copy(), part.stored()));
                 }
         }
         List<CompoundTag> entities = new ArrayList<>();
@@ -215,24 +224,50 @@ final class BuildTools
         if (parts.isEmpty() && entities.isEmpty() && clear == null)
             throw new BridgeException(400, "Nothing to place");
 
-        BlockEdit edit = new BlockEdit(nextId++, running, level.dimension(), parts, arguments.flag("connect", true), entities, clear);
+        return start(running, level, parts, arguments.flag("connect", true), entities, clear, false, unknown);
+    }
+
+    /**
+     * @param unknown
+     *            blocks that were asked for and that this game does not have
+     */
+    String start(MinecraftServer running, ServerLevel level, List<BlockEdit.Part> parts, boolean connect, List<CompoundTag> entities, Shape clear, boolean clearAll, Set<String> unknown)
+    {
+        server();
+        BlockEdit edit = new BlockEdit(nextId++, running, level.dimension(), parts, connect, entities, clear, clearAll);
         edits.addFirst(edit);
         forgetOldEdits();
         jobs.submit(edit);
         edit.await(EDIT_WAIT_MILLIS);
-        return JsonWriter.document(edit::write);
+        return JsonWriter.document(json ->
+        {
+            edit.write(json);
+            if (!unknown.isEmpty())
+                json.array("missingBlocks", list -> unknown.forEach(list::add));
+        });
+    }
+
+    private static BlockEdit.Part saved(MinecraftServer running, ToolArguments entry, Map<String, BlockEdit.Placement> parsed, Set<String> unknown)
+    {
+        SavedArea area = SavedAreaTools.loadBuild(running, SavedFiles.name(entry, "name"));
+        unknown.addAll(area.unknown);
+        return area.part(entry.position("target"), entry.flag("copy_air", false), mirror(entry), rotation(entry), replaces(entry, parsed), false);
+    }
+
+    private static Set<Block> replaces(ToolArguments entry, Map<String, BlockEdit.Placement> parsed)
+    {
+        if (!entry.has("only_replace"))
+            return null;
+        Set<Block> replaces = new HashSet<>();
+        for (String name : entry.strings("only_replace"))
+            replaces.add(placement(name, parsed).state().getBlock());
+        return replaces;
     }
 
     private static List<BlockEdit.Part> parts(ToolArguments entry, Map<String, BlockEdit.Placement> parsed, int[] origin)
     {
         String kind = entry.string("shape");
-        Set<Block> replaces = null;
-        if (entry.has("only_replace"))
-        {
-            replaces = new HashSet<>();
-            for (String name : entry.strings("only_replace"))
-                replaces.add(placement(name, parsed).state().getBlock());
-        }
+        Set<Block> replaces = replaces(entry, parsed);
         if (kind.equals("pattern"))
             return List.of(pattern(entry, parsed, replaces));
         if (kind.equals("copy"))
@@ -251,8 +286,7 @@ final class BuildTools
             case "blocks" -> entry.positions("positions").stream().map(position -> Shape.box(position, position)).toList();
             default -> throw new BridgeException(400, "No such shape: " + kind);
         };
-        Set<Block> only = replaces;
-        return shapes.stream().map(shape -> new BlockEdit.Part(shape, block, only, null)).toList();
+        return shapes.stream().map(shape -> new BlockEdit.Part(shape, block, replaces, null)).toList();
     }
 
     private static void checkSide(int[] from, int[] to)
@@ -351,10 +385,10 @@ final class BuildTools
     }
 
     /** Where entities are involved, all chunks have to be loaded at once. */
-    private static void checkChunks(Shape box)
+    static void checkChunks(Shape box)
     {
         if (Math.max(box.maxX() - box.minX(), box.maxZ() - box.minZ()) >= 256)
-            throw new BridgeException(400, "A box to copy or to remove decorations from may be at most 256 blocks wide");
+            throw new BridgeException(400, "A box with entities in it may be at most 256 blocks wide");
     }
 
     private static CompoundTag entity(ToolArguments entry, int[] origin)

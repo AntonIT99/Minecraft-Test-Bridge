@@ -12,6 +12,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.decoration.HangingEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.phys.AABB;
@@ -39,6 +40,23 @@ final class Decorations
         return level.getEntitiesOfClass(Entity.class, area.inflate(1), entity -> isDecoration(entity) && area.contains(center(entity)));
     }
 
+    /**
+     * Everything that is saved with the world, except players. What rides on something else counts as
+     * part of it and is not listed.
+     */
+    static List<Entity> everything(ServerLevel level, Shape box)
+    {
+        AABB area = new AABB(box.minX(), box.minY(), box.minZ(), box.maxX() + 1, box.maxY() + 1, box.maxZ() + 1);
+        return level.getEntitiesOfClass(Entity.class, area.inflate(1),
+            entity -> !entity.isPassenger() && entity.shouldBeSaved() && entity.getSelfAndPassengers().noneMatch(Player.class::isInstance) && area.contains(center(entity)));
+    }
+
+    /** With whatever rides on it. @return {@code null} if the game cannot */
+    static Entity create(CompoundTag tag, ServerLevel level)
+    {
+        return EntityType.loadEntityRecursive(tag, level, entity -> entity);
+    }
+
     private static Vec3 center(Entity entity)
     {
         return entity instanceof HangingEntity hanging ? hanging.getPos().getCenter() : entity.position();
@@ -47,7 +65,8 @@ final class Decorations
     static CompoundTag save(Entity entity)
     {
         CompoundTag tag = new CompoundTag();
-        entity.save(tag);
+        // Unlike save, it does not refuse one that rides on something.
+        entity.saveAsPassenger(tag);
         // Only hanging ones have it by themselves.
         BlockPos block = BlockPos.containing(center(entity));
         tag.putInt("TileX", block.getX());

@@ -61,6 +61,7 @@ final class SceneView extends Screen
     private double fovBefore = 70;
     private double roll;
     private double rollBefore;
+    private SceneRecorder recorder;
 
     private SceneView(Performance performance)
     {
@@ -150,6 +151,13 @@ final class SceneView extends Screen
     {
         rehearsed = at;
         ticks = 0;
+    }
+
+    /** To be called before the performance starts. The game stands still until then. */
+    void record(SceneRecorder with)
+    {
+        recorder = with;
+        performance.leaveView = this::close;
     }
 
     /** Back to the menu that was open before. */
@@ -283,6 +291,12 @@ final class SceneView extends Screen
         for (Scene.Caption caption : performance.scene.captions())
             if (shown >= caption.start() && shown < caption.end())
                 draw(graphics, caption, performance.still ? 1 : Math.min(1, Math.min(shown - caption.start(), caption.end() - shown) / TEXT_FADE), bar);
+        if (recorder != null)
+        {
+            // Here the picture is complete, and what the game still draws on top is not wanted in it.
+            graphics.flush();
+            recorder.drawn();
+        }
     }
 
     private void draw(GuiGraphics graphics, Scene.Caption caption, double opacity, int bar)
@@ -317,6 +331,8 @@ final class SceneView extends Screen
             return;
         current = null;
         performance.stopRequested = true;
+        if (recorder != null)
+            recorder.end();
         game.options.hideGui = previousHideGui;
         game.options.setCameraType(previousType);
         player.setInvisible(previousInvisible);

@@ -26,6 +26,10 @@ abstract class WorldJob
 
     final MinecraftServer server;
     private long heldChunk = ChunkPos.INVALID_CHUNK_POS;
+    /** Entities load by themselves, later than their chunk, and not at all while the game is paused. */
+    private static final long ENTITY_WAIT_NANOS = TimeUnit.SECONDS.toNanos(10);
+
+    private long waitingSince;
     private final CountDownLatch finished = new CountDownLatch(1);
     private volatile Status status = Status.WAITING;
     private volatile String error;
@@ -54,6 +58,29 @@ abstract class WorldJob
         // The neighbours as well, for the blocks along the edge that get joined up.
         ChunkPos pos = new ChunkPos(chunk);
         level.getChunkSource().addRegionTicket(TICKET, pos, 1, pos);
+    }
+
+    /** Whether the entities in the box can be found; if not, they are on their way. */
+    final boolean entitiesLoaded(ServerLevel level, Shape box)
+    {
+        boolean loaded = true;
+        for (int chunkX = box.minX() >> 4; chunkX <= box.maxX() >> 4; chunkX++)
+            for (int chunkZ = box.minZ() >> 4; chunkZ <= box.maxZ() >> 4; chunkZ++)
+            {
+                hold(level, chunkX << 4, chunkZ << 4);
+                level.getChunk(chunkX, chunkZ);
+                loaded &= level.areEntitiesLoaded(ChunkPos.asLong(chunkX, chunkZ));
+            }
+        if (loaded)
+            waitingSince = 0;
+        else if (waitingSince == 0)
+            waitingSince = System.nanoTime();
+        else if (System.nanoTime() - waitingSince > ENTITY_WAIT_NANOS)
+        {
+            waitingSince = 0;
+            throw new BridgeException(409, "The entities there did not load. They cannot while the game is paused; unpause it and try again");
+        }
+        return loaded;
     }
 
     /** Called before every slice, so that the chunk a long job lingers in is held again. */

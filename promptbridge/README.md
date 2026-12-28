@@ -5,8 +5,8 @@ Minecraft game, on the client, the server, or both. The goal is to build, stage 
 cinematic scenes, and assist while playing.
 
 **Status: building, seeing, squads, scenes and commands work.** An agent can read the world, build
-and decorate with undo, look at the result from any angle, stage battles, direct cinematic scenes and
-run any command. The [roadmap](../docs/promptbridge-roadmap.md) has the plan.
+and decorate with undo, look at the result from any angle, stage battles, direct cinematic scenes
+and record them as video, keep builds and snapshots, and run any command. The [roadmap](../docs/promptbridge-roadmap.md) has the plan.
 
 ## Two editions
 
@@ -52,12 +52,17 @@ Then ask Claude about the game. It gets these tools:
 | `place_blocks` | Patterns drawn block by block, simple shapes, turned or mirrored copies, and entities such as paintings, as one edit | World |
 | `get_edits`, `cancel_edit` | Progress of the edits, and stopping one | World |
 | `undo_edit` | Takes back the newest edit; again for the one before | World |
+| `save_build` | Keeps a building as a file, to be placed in any world with `place_blocks` | World |
+| `get_builds`, `delete_build` | The saved builds, and deleting one | World |
+| `save_snapshot`, `restore_snapshot` | Remembers a place as it is, and puts it back | World |
+| `get_snapshots`, `delete_snapshot` | The snapshots of this world, and deleting one | World |
 | `spawn_squad` | Spawns up to 256 mobs in formation, equipped as wanted | World |
 | `command_squads` | Orders: move, advance, hold, attack, follow or free | World |
 | `get_squads`, `remove_squads` | How the squads are doing, and taking them away | World |
 | `save_scene` | Writes down a scene: camera shots, actors and cues on a timeline | World |
 | `preview_scene` | Moments of a scene as one picture, to check the framing | Single-player world |
 | `play_scene`, `stop_scene` | Plays a scene, from any second, and breaks it off | World |
+| `record_scene` | Plays a scene and saves it as a video file | Single-player world |
 | `get_scenes`, `delete_scene` | The saved scenes and how the last one went, and deleting one | World |
 | `run_commands` | Runs any commands and returns their output | World; elsewhere see below |
 
@@ -83,6 +88,23 @@ bridge there.
 - Building where the world was never generated makes the game generate it first, which can stall it for
   a few seconds.
 - The last 50 edits, or 3,000,000 changed blocks, are remembered until the world is closed.
+
+### Builds and snapshots
+
+- A **build** is a building to use again, in any world of this game. It keeps the blocks, what is in
+  them, and decorations such as paintings, but no creatures. It can be placed turned or mirrored, and
+  undone like any other edit. Up to 500,000 blocks.
+- Builds are in `promptbridge/builds/<name>.nbt` in the game's folder, in the format of Minecraft's
+  structure blocks. Structure files from elsewhere can be put there too. A build from 1.20.1 can be
+  placed in 1.21.1, but not the other way round. Blocks of a mod that is missing are left out and
+  named in the answer.
+- A **snapshot** puts a place back as it was, whatever changed it: a battle, commands, an explosion or
+  the player. That is what undo does not cover, so take one first. Up to 4,000,000 blocks and 256 wide.
+- With `entities` set to `all`, creatures in the area return as well, alive and where they were, and
+  those that came since are gone. Players are never touched. By default only decorations are.
+- Restoring is an edit, so undo takes it back. Restore after a battle is over, or its fighters go on.
+- Snapshots are kept with the world, in `promptbridge/snapshots/`, and work only in the version of
+  Minecraft they were taken in.
 
 ### Squads and battles
 
@@ -122,6 +144,18 @@ bridge there.
   hurt. What cues do to the world stays, unless `after` puts it back; undo does not cover it.
 - On a dedicated server, a scene plays its actors and cues for everyone there. The camera, subtitles
   and fades exist only in a single-player world for now.
+
+### Videos
+
+- `record_scene` films a scene frame by frame, at 24 to 60 pictures a second and up to 2160 lines high.
+  The game waits for every picture, so the video is smooth even if the computer is not fast enough to
+  play the scene that way. Recording may take longer than the scene, or less.
+- Meanwhile the game runs at the speed of the recording, without sound, and the window may show only a
+  part of the picture. In a world opened to LAN, that goes for the guests too. **Escape** ends it and
+  keeps the video up to there.
+- Videos are in `promptbridge/videos/` in the game's folder. They have **no sound**.
+- With [ffmpeg](https://ffmpeg.org) installed and in the `PATH`, they are mp4 files. Without it they are
+  avi files, which are many times larger and end at 2 GB.
 
 ### Other mods
 

@@ -1,11 +1,15 @@
 package dev.testbridge.internal;
 
 import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.blaze3d.systems.RenderSystem;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 
 import java.io.IOException;
+import java.nio.file.Path;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.DoubleConsumer;
@@ -16,6 +20,7 @@ import java.util.function.DoubleConsumer;
  */
 final class SceneCamera
 {
+    private static final DateTimeFormatter FILE_TIME = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");
     private static final long POLL_MILLIS = 50;
     private static final int SETTLED_POLLS = 3;
     /** The game's camera takes that long to give up the player's eye height. */
@@ -57,6 +62,30 @@ final class SceneCamera
         while (millisSince(began) < MIN_REHEARSAL_MILLIS)
             pause();
         ClientThread.run(() -> view.rehearse(-1), timeoutMillis);
+    }
+
+    /** After {@link #rehearse}, and before the performance starts. */
+    static void record(Performance performance, String format, int height, int framesPerSecond, long timeoutMillis)
+    {
+        // Encoders want even numbers.
+        int width = Math.round(height * 16F / 9) / 2 * 2;
+        Path ffmpeg = format.equals("avi") ? null : VideoFile.ffmpeg();
+        if (format.equals("mp4") && ffmpeg == null)
+            throw new BridgeException(409, "mp4 needs ffmpeg, and it is not in this computer's PATH. Record as avi, or ask the player to install it");
+        String name = performance.scene.name() + "-" + LocalDateTime.now().format(FILE_TIME) + (ffmpeg == null ? ".avi" : ".mp4");
+        int frames = (int) Math.ceil((performance.scene.duration() - performance.time) * framesPerSecond);
+        ClientThread.run(() ->
+        {
+            Minecraft game = Minecraft.getInstance();
+            if (!(game.screen instanceof SceneView view))
+                throw new BridgeException(409, "The player ended the scene");
+            if (Math.max(width, height) > RenderSystem.maxSupportedTextureSize())
+                throw new BridgeException(409, "This computer's graphics cannot draw pictures " + width + " wide");
+            VideoFile video = new VideoFile(game.gameDirectory.toPath().toAbsolutePath().normalize().resolve("promptbridge").resolve("videos").resolve(name), ffmpeg, width, height, framesPerSecond,
+                frames);
+            performance.video = video;
+            view.record(new SceneRecorder(performance, video, width, height, framesPerSecond, frames));
+        }, timeoutMillis);
     }
 
     static void close(long timeoutMillis)

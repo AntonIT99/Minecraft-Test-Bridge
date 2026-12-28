@@ -26,6 +26,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 
@@ -140,6 +141,15 @@ public final class SceneTools
             : "Plays the actors and cues of a saved scene in the world, for everyone there to see. Camera, captions and fades need the bridge in a client. Returns at once; get_scenes tells how it went.",
             NAMED.formatted(",\"from\":{\"type\":\"number\",\"description\":\"Start at this second; earlier cues are left out. Default: 0.\"}"), false,
             arguments -> play(new ToolArguments(arguments))));
+        if (client)
+            tools.add(new McpTool("record_scene", "Record a scene as a video",
+                "Plays a saved scene and saves it as a video file without sound. Takes the player's view for longer than the scene lasts, during which the game runs in slow motion or fast, "
+                    + "so make sure they expect it; the video itself is smooth even where the game is not. Returns once it has begun. get_scenes has its progress and the file.",
+                NAMED.formatted(",\"from\":{\"type\":\"number\",\"description\":\"Start at this second; earlier cues are left out. Default: 0.\"},"
+                    + "\"height\":{\"enum\":[480,720,1080,1440,2160],\"description\":\"Of the picture, which is 16:9. Default: 1080.\"},"
+                    + "\"fps\":{\"enum\":[24,25,30,50,60],\"description\":\"Default: 30.\"},"
+                    + "\"format\":{\"enum\":[\"mp4\",\"avi\"],\"description\":\"mp4 is small and needs ffmpeg on the player's computer; avi is large. Default: mp4 if possible.\"}"),
+                false, arguments -> record(new ToolArguments(arguments))));
         tools.add(new McpTool("stop_scene", "Stop the scene", "Ends the scene that is playing. Its actors vanish and its after commands are run.", McpTool.NO_INPUT, false, arguments -> stop()));
         tools.add(new McpTool("get_scenes", "Get the scenes", "Lists the saved scenes and tells how the last one played is going or went. With a name, returns that scene as it was saved.",
             "{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{\"name\":" + NAME + "}}", true, arguments -> get(new ToolArguments(arguments))));
@@ -292,6 +302,31 @@ public final class SceneTools
 
     private String play(ToolArguments arguments)
     {
+        return play(arguments, performance ->
+        {
+        });
+    }
+
+    private String record(ToolArguments arguments)
+    {
+        int height = arguments.has("height") ? arguments.integer("height", 480, 2160) : 1080;
+        int framesPerSecond = arguments.has("fps") ? arguments.integer("fps", 24, 60) : 30;
+        if (!Set.of(480, 720, 1080, 1440, 2160).contains(height))
+            throw ToolArguments.wrong("height", "480, 720, 1080, 1440 or 2160");
+        if (!Set.of(24, 25, 30, 50, 60).contains(framesPerSecond))
+            throw ToolArguments.wrong("fps", "24, 25, 30, 50 or 60");
+        String format = arguments.string("format", "");
+        if (!Set.of("", "mp4", "avi").contains(format))
+            throw ToolArguments.wrong("format", "mp4 or avi");
+        return play(arguments, performance -> SceneCamera.record(performance, format, height, framesPerSecond, timeoutMillis));
+    }
+
+    /**
+     * @param prepared
+     *            what to do between the rehearsal and the start
+     */
+    private String play(ToolArguments arguments, Consumer<Performance> prepared)
+    {
         MinecraftServer running = running();
         Scene scene = load(running, name(arguments));
         double from = arguments.has("from") ? arguments.number("from", 0, scene.duration()) : 0;
@@ -300,6 +335,7 @@ public final class SceneTools
             try
             {
                 SceneCamera.rehearse(performance, timeoutMillis);
+                prepared.accept(performance);
             }
             catch (RuntimeException failure)
             {
@@ -379,6 +415,9 @@ public final class SceneTools
         json.put("playing", !performance.over);
         json.put("at", Math.round(performance.time * 100) / 100.0);
         json.put("seconds", performance.scene.duration());
+        VideoFile video = performance.video;
+        if (video != null)
+            json.object("video", video::write);
         if (!performance.problems.isEmpty())
             json.array("problems", list -> performance.problems.forEach(list::add));
     }

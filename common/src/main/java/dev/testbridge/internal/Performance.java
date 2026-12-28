@@ -74,6 +74,13 @@ final class Performance
     volatile boolean started;
     volatile boolean stopRequested;
     volatile boolean over;
+    /** Written by the client, which records what it shows. {@code null} if it does not. */
+    volatile VideoFile video;
+    /** Closes what the player sees of it, on the client thread. Kept as such, because a server has no such class. */
+    volatile Runnable leaveView = () ->
+    {
+    };
+    private volatile int ticks;
     private final Map<String, Entity> onStage = new ConcurrentHashMap<>();
     private volatile Map<String, Vec3> squadPlaces = Map.of();
 
@@ -118,8 +125,20 @@ final class Performance
         act();
     }
 
+    /** How often the server has come by here, for a recording to keep in step with it. */
+    int ticks()
+    {
+        return ticks;
+    }
+
+    void leaveView()
+    {
+        leaveView.run();
+    }
+
     void tick()
     {
+        ticks++;
         if (over)
             return;
         if (stopRequested || started && !still && time >= scene.duration())
