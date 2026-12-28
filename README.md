@@ -115,7 +115,7 @@ apply from: 'scripts/test-bridge.gradle'
 **2.** Add the version to its `gradle.properties`:
 
 ```properties
-test_bridge_version=0.1.0
+test_bridge_version=0.2.0
 ```
 
 **3.** Register what that mod should report, behind a presence check:
