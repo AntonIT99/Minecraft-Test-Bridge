@@ -30,6 +30,9 @@ codebase, two mods:
   only reach `ClientThread`, `ClientCommand`, `VanillaState` and `GameVersion` behind the `client`
   check; version differences a server needs go in `ServerVersion`. The build cannot catch a mistake
   here; `runPromptServer` can.
+- **Playing and working screens belong to Test Bridge alone**: the tools in `DrivingTools` press keys, click widgets and
+  hold mouse buttons. They act on this client's own window, never on the desktop's pointer or focus, and a click names
+  the snapshot of the screen it is based on.
 - Both contain `dev.testbridge.api`, so a mod's hooks work with either, and only one can be
   installed at a time.
 - PromptBridge's own rules: off by default, token mandatory, loopback only; no setting weakens these.

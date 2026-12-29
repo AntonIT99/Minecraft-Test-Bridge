@@ -10,6 +10,7 @@ import net.neoforged.neoforge.registries.NeoForgeRegistries;
 import org.lwjgl.opengl.GL11;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.resources.ResourceLocation;
@@ -70,6 +71,12 @@ final class GameVersion
     static void forEachMod(BiConsumer<String, Object> consumer)
     {
         ModList.get().getMods().forEach(mod -> consumer.accept(mod.getModId(), mod.getVersion()));
+    }
+
+    /** Turns the mouse wheel over a screen; up is positive. */
+    static boolean scroll(Screen screen, double x, double y, double notches)
+    {
+        return screen.mouseScrolled(x, y, 0D, notches);
     }
 
     /** Whether no part of the terrain in view still waits to be meshed. */

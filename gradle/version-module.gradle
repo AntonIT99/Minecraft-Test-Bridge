@@ -36,6 +36,7 @@ sourceSets {
     main.java.srcDir rootProject.file('common/src/main/java')
     main.java.srcDir rootProject.file('common/src/dev/java')
     test.java.srcDir rootProject.file('common/src/test/java')
+    test.java.srcDir rootProject.file('common/src/devTest/java')
 }
 
 // Typed locals for the run blocks, where project properties do not resolve against RunModel.

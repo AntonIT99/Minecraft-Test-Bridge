@@ -9,20 +9,25 @@ Start the client first, in another terminal:
     ./gradlew :forge-1.20.1:runClientBridge        (port 9877, so pass -Port 9877)
 
 then run this. It waits for the client, creates a flat world, runs a command, proves the command
-took effect by comparing a number before and after, writes a screenshot, reads a state source and
-calls an action registered through the public API, and quits the client.
+took effect by comparing a number before and after, writes a screenshot, reads a state source,
+calls an action registered through the public API, plays and works the screens with the agent tools,
+and quits the client.
 
 Every step asserts. A green run means the bridge works; a red one names the step that failed.
 
 .PARAMETER KeepClient
 Leave the client running at the end instead of quitting it.
+
+.PARAMETER Remote
+The client runs on another computer behind a tunnel, so its pictures are not files here.
 #>
 [CmdletBinding()]
 param(
     [int] $Port = 9876,
     [string] $Token = $env:TESTBRIDGE_TOKEN,
     [int] $StartTimeoutSec = 300,
-    [switch] $KeepClient
+    [switch] $KeepClient,
+    [switch] $Remote
 )
 
 $ErrorActionPreference = 'Stop'
@@ -43,6 +48,19 @@ function Invoke-Bridge
     if ($pairs) { $url += '?' + ($pairs -join '&') }
     $response = Invoke-WebRequest -Uri $url -Method $Method -Headers $headers -TimeoutSec $TimeoutSec -UseBasicParsing
     return $response.Content | ConvertFrom-Json
+}
+
+# Calls a tool as an agent does, and returns its answer. A refusal is an error with the bridge's reason.
+function Invoke-Tool
+{
+    param([string] $Name, [hashtable] $Arguments = @{})
+
+    # The older protocol, because it needs no more than this one header.
+    $body = @{ jsonrpc = '2.0'; id = 1; method = 'tools/call'; params = @{ name = $Name; arguments = $Arguments } } | ConvertTo-Json -Depth 8
+    $answer = (Invoke-RestMethod "$base/mcp" -Method Post -Headers ($headers + @{ 'MCP-Protocol-Version' = '2025-11-25' }) -ContentType 'application/json' -Body $body -TimeoutSec 240).result
+    $text = @($answer.content | Where-Object type -eq 'text')[0].text
+    if ($answer.isError) { throw "$Name`: $text" }
+    return $text | ConvertFrom-Json
 }
 
 function Test-Step
@@ -126,6 +144,7 @@ Test-Step 'POST /command changes the world' {
 
 Test-Step 'POST /screenshot writes a PNG' {
     $result = Invoke-Bridge -Path 'screenshot' -Method POST -Query @{ name = 'smoke-test.png' }
+    if ($Remote) { return "$($result.width)x$($result.height), $($result.file) on the other computer" }
     if (-not (Test-Path -LiteralPath $result.file)) { throw "no file at $($result.file)" }
     $size = (Get-Item -LiteralPath $result.file).Length
     if ($size -lt 1024) { throw "the file is only $size bytes" }
@@ -202,6 +221,101 @@ Test-Step 'POST /input opens a container and clicks its GUI' {
     $clicked = Invoke-Bridge -Path 'input' -Method POST -Query @{ action = 'click'; screen = $client.screen; x = $x; y = $y }
     if (-not $clicked.handled) { throw 'the chest screen did not handle the click' }
     'used the chest and clicked its first slot'
+}
+
+# From here on the agent tools, on the screen that the click above left open.
+Test-Step 'ui_close closes the chest, and a stale snapshot is refused' {
+    $chest = Invoke-Tool 'ui_state'
+    if ($chest.screen -ne 'ContainerScreen') { throw "the client shows $($chest.screen)" }
+    $closed = Invoke-Tool 'ui_close' @{ snapshot = $chest.snapshot; wait_for = 'none' }
+    if ($closed.screen) { throw "the client still shows $($closed.screen)" }
+    try { Invoke-Tool 'ui_close' @{ snapshot = $chest.snapshot } | Out-Null; $refused = $false } catch { $refused = $_.Exception.Message -like '*snapshot*' }
+    if (-not $refused) { throw 'the old snapshot was accepted' }
+    'closed, then refused'
+}
+
+Test-Step 'press_key, ui_click and ui_type fill in the search of the creative inventory' {
+    $inventory = Invoke-Tool 'press_key' @{ key = 'e' }
+    if ($inventory.screen -ne 'CreativeModeInventoryScreen') { throw "E opened $($inventory.screen)" }
+    # The compass tab at the right end of the upper row, which is no widget.
+    $searchX = ($inventory.gui_width - 195) / 2 + 180
+    $searchY = ($inventory.gui_height - 136) / 2 - 15
+    $search = Invoke-Tool 'ui_click' @{ snapshot = $inventory.snapshot; x = $searchX; y = $searchY }
+    $typed = Invoke-Tool 'ui_type' @{ text = 'stone' }
+    if (-not $typed.handled) { throw 'the search did not take the text' }
+    $typed = Invoke-Tool 'ui_type' @{ text = 'diamond'; replace = $true }
+    $field = @($typed.widgets | Where-Object value)[0]
+    if ($field.value -ne 'diamond') { throw "the search holds '$($field.value)'" }
+    $scrolled = Invoke-Tool 'ui_scroll' @{ snapshot = $typed.snapshot; x = $typed.gui_width / 2; y = $typed.gui_height / 2; notches = -1 }
+    "searched for $($field.value); scrolling handled: $($scrolled.handled)"
+}
+
+Test-Step 'ui_hover and ui_capture show a tooltip' {
+    $state = Invoke-Tool 'ui_state'
+    $x = ($state.gui_width - 195) / 2 + 17
+    $y = ($state.gui_height - 136) / 2 + 26
+    Invoke-Tool 'ui_hover' @{ snapshot = $state.snapshot; x = $x; y = $y } | Out-Null
+    Invoke-Tool 'wait_ticks' @{ ticks = 4 } | Out-Null
+    $plain = Invoke-Tool 'ui_capture' @{ name = 'smoke-tooltip.png'; width = 320 }
+    $shifted = Invoke-Tool 'ui_capture' @{ name = 'smoke-tooltip-shift.png'; width = 320; shift = $true }
+    if ($plain.distinct_colors -lt 10 -or $shifted.distinct_colors -lt 10) { throw 'a picture is empty' }
+    "look at $($plain.file)"
+}
+
+Test-Step 'escape closes the inventory' {
+    $state = Invoke-Tool 'press_key' @{ key = 'escape' }
+    if ($state.screen) { throw "the client still shows $($state.screen)" }
+    'no screen'
+}
+
+Test-Step 'turn_view and hold_key turn and move the player' {
+    Invoke-Tool 'run_commands' @{ commands = @('fill -8 99 -8 8 99 8 minecraft:stone', 'fill -8 100 -8 8 103 8 minecraft:air', 'tp @p 0.5 100 -5.5 0 0') } | Out-Null
+    Invoke-Tool 'wait_ticks' @{ ticks = 10 } | Out-Null
+    $turned = Invoke-Tool 'turn_view' @{ yaw = 30; pitch = 10 }
+    if ([Math]::Abs($turned.yaw - 30) -gt 0.5 -or [Math]::Abs($turned.pitch - 10) -gt 0.5) { throw "turned to $($turned.yaw), $($turned.pitch)" }
+    Invoke-Tool 'turn_view' @{ yaw = -30 } | Out-Null
+    $from = (Invoke-Bridge -Path 'state').player.position[2]
+    Invoke-Tool 'hold_key' @{ binding = 'key.forward'; down = $true } | Out-Null
+    Invoke-Tool 'wait_ticks' @{ ticks = 10 } | Out-Null
+    Invoke-Tool 'hold_key' @{ binding = 'key.forward'; down = $false } | Out-Null
+    Invoke-Tool 'wait_ticks' @{ ticks = 10 } | Out-Null
+    $to = (Invoke-Bridge -Path 'state').player.position[2]
+    Invoke-Tool 'wait_ticks' @{ ticks = 10 } | Out-Null
+    $rest = (Invoke-Bridge -Path 'state').player.position[2]
+    if ($to - $from -lt 1) { throw "walked from $from to $to" }
+    if ([Math]::Abs($rest - $to) -gt 0.05) { throw "still walking after the release: $to, then $rest" }
+    'walked {0:0.0} blocks and stopped' -f ($to - $from)
+}
+
+Test-Step 'mouse_button breaks a block' {
+    Invoke-Tool 'run_commands' @{ commands = @('tp @p 0.5 100 0.5 0 0', 'setblock 0 101 3 minecraft:glass') } | Out-Null
+    Invoke-Tool 'wait_ticks' @{ ticks = 10 } | Out-Null
+    Invoke-Tool 'mouse_button' @{ button = 'left'; down = $true } | Out-Null
+    Invoke-Tool 'wait_ticks' @{ ticks = 4 } | Out-Null
+    Invoke-Tool 'mouse_button' @{ button = 'left'; down = $false } | Out-Null
+    Invoke-Tool 'wait_ticks' @{ ticks = 4 } | Out-Null
+    $check = Invoke-Tool 'run_commands' @{ commands = @('execute if block 0 101 3 minecraft:air') }
+    if (-not $check.results[0].success) { throw 'the block is still there' }
+    'the glass is gone'
+}
+
+Test-Step 'interact_entity mounts a horse' {
+    Invoke-Tool 'run_commands' @{ commands = @('summon minecraft:horse 3 100 0 {Tame:1b,NoAI:1b,Tags:["smoke"]}') } | Out-Null
+    Invoke-Tool 'wait_ticks' @{ ticks = 10 } | Out-Null
+    $used = Invoke-Tool 'interact_entity' @{ entity = 'minecraft:horse'; tag = 'smoke' }
+    if (-not $used.handled) { throw 'the horse did not take the interaction' }
+    Invoke-Tool 'wait_ticks' @{ ticks = 5 } | Out-Null
+    $check = Invoke-Tool 'run_commands' @{ commands = @('execute as @p on vehicle if entity @s[type=minecraft:horse]', 'ride @p dismount', 'kill @e[type=minecraft:horse,tag=smoke]') }
+    if (-not $check.results[0].success) { throw 'the player does not ride it' }
+    'riding'
+}
+
+Test-Step 'leave_world and open_world go there and back' {
+    Invoke-Tool 'leave_world' | Out-Null
+    if ((Invoke-Bridge -Path 'state').world) { throw 'the world is still loaded' }
+    $state = Invoke-Tool 'open_world' @{ name = 'testbridge-smoke' }
+    if (-not $state.in_world) { throw "not in the world; the client shows $($state.screen)" }
+    'back in the world'
 }
 
 Test-Step 'POST /leave goes back to the title screen' {

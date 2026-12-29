@@ -16,12 +16,14 @@ works here without a change to this script. For `command`, a bare argument is th
 ./scripts/bridge.ps1 command "time set noon"
 ./scripts/bridge.ps1 screenshot name=noon.png
 ./scripts/bridge.ps1 state sources=demo
+./scripts/bridge.ps1 tool ui_state
+./scripts/bridge.ps1 tool ui_click '{"snapshot": 3, "widget": "0"}'
 ./scripts/bridge.ps1 quit
 #>
 [CmdletBinding()]
 param(
     [Parameter(Mandatory, Position = 0)]
-    [ValidateSet('health', 'state', 'sources', 'command', 'screenshot', 'action', 'input', 'wait', 'world', 'leave', 'quit')]
+    [ValidateSet('health', 'state', 'sources', 'command', 'screenshot', 'action', 'input', 'wait', 'world', 'leave', 'quit', 'tool')]
     [string] $Endpoint,
 
     [Parameter(Position = 1, ValueFromRemainingArguments)]
@@ -36,6 +38,19 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+
+# An agent's tool, with its arguments as JSON.
+if ($Endpoint -eq 'tool') {
+    if (-not $Arguments) { throw 'Name the tool, and give its arguments as JSON' }
+    $given = if ($Arguments.Count -gt 1) { $Arguments[1..($Arguments.Count - 1)] -join ' ' | ConvertFrom-Json } else { @{} }
+    $body = @{ jsonrpc = '2.0'; id = 1; method = 'tools/call'; params = @{ name = $Arguments[0]; arguments = $given } } | ConvertTo-Json -Depth 20
+    $toolHeaders = @{ 'MCP-Protocol-Version' = '2025-11-25' }
+    if ($Token) { $toolHeaders['X-TestBridge-Token'] = $Token }
+    $answer = Invoke-RestMethod "http://127.0.0.1:$Port/mcp" -Method Post -Headers $toolHeaders -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec $TimeoutSec
+    if ($answer.error) { Write-Error $answer.error.message -ErrorAction Continue; exit 1 }
+    $answer.result.content | Where-Object type -eq 'text' | ForEach-Object text
+    exit $(if ($answer.result.isError) { 1 } else { 0 })
+}
 
 # GET for the read-only endpoints, POST for everything that changes the game.
 $readOnly = @('health', 'state', 'sources')

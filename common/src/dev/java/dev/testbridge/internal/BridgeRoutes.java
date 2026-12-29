@@ -22,6 +22,7 @@ import net.minecraft.world.level.storage.LevelStorageSource;
 import java.io.File;
 import java.io.IOException;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
@@ -42,7 +43,7 @@ public final class BridgeRoutes
     private static final Pattern SAFE_FILE_NAME = Pattern.compile("[A-Za-z0-9._-]{1,96}");
     private static final Pattern SAFE_WORLD_NAME = Pattern.compile("[A-Za-z0-9 _-]{1,64}");
     /** Creating a world generates terrain on the client thread; it is not a ten-second job. */
-    private static final long WORLD_TIMEOUT_MILLIS = 180_000L;
+    static final long WORLD_TIMEOUT_MILLIS = 180_000L;
 
     private BridgeRoutes()
     {}
@@ -59,7 +60,8 @@ public final class BridgeRoutes
             return cachedRoutes;
         Map<String, HttpHandler> routes = new LinkedHashMap<>();
         routes.put("/health", exchange -> health(exchange, version));
-        routes.putAll(new SharedRoutes(true, BridgeRoutes::integratedServer, BridgeSettings.timeoutMillis()).routes("Test Bridge", version));
+        List<McpTool> driving = new DrivingTools(BridgeRoutes::integratedServer, BridgeSettings.timeoutMillis()).tools();
+        routes.putAll(new SharedRoutes(true, BridgeRoutes::integratedServer, BridgeSettings.timeoutMillis()).routes("Test Bridge", version, DrivingTools.INSTRUCTIONS, driving));
         routes.put("/command", BridgeRoutes::command);
         routes.put("/screenshot", BridgeRoutes::screenshot);
         routes.put("/input", BridgeInput::handle);
@@ -85,6 +87,7 @@ public final class BridgeRoutes
             state.put("mod", TestBridge.MOD_ID);
             state.put("version", version);
             state.put("minecraft", SharedConstants.getCurrentVersion().getName());
+            state.put("pid", ProcessHandle.current().pid());
             // Not just isRunning(): that is true from the moment Minecraft is constructed, long
             // before the game loop turns, so a script polling it would start driving a client that
             // is still loading mods. A tick having happened is the honest signal.
@@ -134,13 +137,7 @@ public final class BridgeRoutes
     {
         BridgeServer.requireMethod(exchange, "POST");
         Map<String, String> parameters = HttpSupport.query(exchange);
-        String name = BridgeServer.first(parameters, "name").orElse("testbridge-" + System.currentTimeMillis() + ".png");
-        if (!name.toLowerCase(Locale.ROOT).endsWith(".png"))
-            name = name + ".png";
-        if (!SAFE_FILE_NAME.matcher(name).matches())
-            throw new BridgeException(400, "A screenshot name may only hold letters, digits, '.', '_' and '-': " + name);
-
-        String fileName = name;
+        String fileName = pictureName(BridgeServer.first(parameters, "name").orElse(""));
         CountDownLatch written = new CountDownLatch(1);
         AtomicReference<String> message = new AtomicReference<>();
         AtomicReference<int[]> size = new AtomicReference<>(new int[]{0, 0});
@@ -190,6 +187,17 @@ public final class BridgeRoutes
         }));
     }
 
+    /** @return a file name for a picture, made up if none is wanted, that cannot leave its folder */
+    static String pictureName(String wanted)
+    {
+        String name = wanted.isEmpty() ? "testbridge-" + System.currentTimeMillis() : wanted;
+        if (!name.toLowerCase(Locale.ROOT).endsWith(".png"))
+            name = name + ".png";
+        if (!SAFE_FILE_NAME.matcher(name).matches())
+            throw new BridgeException(400, "A screenshot name may only hold letters, digits, '.', '_' and '-': " + name);
+        return name;
+    }
+
     private static void awaitTicks(HttpExchange exchange) throws IOException
     {
         BridgeServer.requireMethod(exchange, "POST", "GET");
@@ -212,7 +220,12 @@ public final class BridgeRoutes
     private static void world(HttpExchange exchange) throws IOException
     {
         BridgeServer.requireMethod(exchange, "POST");
-        ActionRequest request = new ActionRequest(HttpSupport.query(exchange), "");
+        HttpSupport.respond(exchange, 200, openWorld(new ActionRequest(HttpSupport.query(exchange), "")));
+    }
+
+    /** @return what was done, as JSON */
+    static String openWorld(ActionRequest request)
+    {
         String name = request.string("name", "testbridge");
         if (!SAFE_WORLD_NAME.matcher(name).matches())
             throw new BridgeException(400, "A world name may only hold letters, digits, spaces, '_' and '-'");
@@ -263,19 +276,25 @@ public final class BridgeRoutes
             return "created";
         }, WORLD_TIMEOUT_MILLIS);
 
-        HttpSupport.respond(exchange, 200, JsonWriter.document(state ->
+        return JsonWriter.document(state ->
         {
             state.put("ok", true);
             state.put("world", name);
             state.put("outcome", outcome);
             state.putString("preset", presetId);
             state.put("tick", BridgeTicks.count());
-        }));
+        });
     }
 
     private static void leave(HttpExchange exchange) throws IOException
     {
         BridgeServer.requireMethod(exchange, "POST");
+        leaveWorld();
+        HttpSupport.respond(exchange, 200, JsonWriter.document(state -> state.put("ok", true)));
+    }
+
+    static void leaveWorld()
+    {
         ClientTickQueue.run(() ->
         {
             Minecraft minecraft = Minecraft.getInstance();
@@ -283,7 +302,6 @@ public final class BridgeRoutes
                 throw new BridgeException(409, "No world is loaded");
             GameVersion.leaveWorld(minecraft);
         }, WORLD_TIMEOUT_MILLIS);
-        HttpSupport.respond(exchange, 200, JsonWriter.document(state -> state.put("ok", true)));
     }
 
     /**
@@ -300,6 +318,11 @@ public final class BridgeRoutes
             state.put("ok", true);
             state.put("quitting", true);
         }));
+        stopClient(save);
+    }
+
+    static void stopClient(boolean save)
+    {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft != null)
         {
@@ -316,7 +339,7 @@ public final class BridgeRoutes
         }
     }
 
-    private static File canonical(File file)
+    static File canonical(File file)
     {
         try
         {

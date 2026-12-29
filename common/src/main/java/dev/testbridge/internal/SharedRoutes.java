@@ -68,14 +68,26 @@ public final class SharedRoutes
      */
     public Map<String, HttpHandler> routes(String name, String version)
     {
+        return routes(name, version, "", List.of());
+    }
+
+    /**
+     * @param instructions
+     *            what an agent has to know about this edition's own tools
+     * @param editionTools
+     *            the tools only this edition has
+     */
+    Map<String, HttpHandler> routes(String name, String version, String instructions, List<McpTool> editionTools)
+    {
         Map<String, HttpHandler> routes = new LinkedHashMap<>();
         routes.put("/capabilities", exchange -> answer(exchange, "GET", capabilities()));
         routes.put("/state", this::state);
         routes.put("/sources", exchange -> answer(exchange, "GET", sources()));
         routes.put("/action", this::action);
         List<McpTool> own = tools();
+        own.addAll(editionTools);
         ModTools mods = new ModTools(client, server, timeoutMillis);
-        routes.put("/mcp", new McpEndpoint(name, version, INSTRUCTIONS, () -> mods.with(own))::handle);
+        routes.put("/mcp", new McpEndpoint(name, version, INSTRUCTIONS + instructions, () -> mods.with(own))::handle);
         return routes;
     }
 

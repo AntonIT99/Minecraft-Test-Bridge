@@ -83,7 +83,8 @@ final class Photographer
         }
     }
 
-    private static McpTool.Picture picture(NativeImage image, int width, String text)
+    /** Scales the image down if it is wider, and closes it. */
+    static McpTool.Picture picture(NativeImage image, int width, String text)
     {
         try (image)
         {

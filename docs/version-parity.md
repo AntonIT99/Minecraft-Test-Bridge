@@ -84,6 +84,7 @@ What the entry points have in common is in `BridgeLifecycle`.
 | Draw a frame | `gameRenderer.render(minecraft.getTimer(), true)` | `gameRenderer.render(minecraft.getFrameTime(), Util.getNanos(), true)` |
 | Turn and zoom a scene's camera, hide player and HUD | `ViewportEvent`, `RenderPlayerEvent`, `RenderGuiEvent` of NeoForge | the same events of Forge |
 | List the mods | `net.neoforged.fml.ModList` | `net.minecraftforge.fml.ModList` |
+| Turn the mouse wheel over a screen | `mouseScrolled(x, y, 0, notches)` | `mouseScrolled(x, y, notches)` |
 
 The HUD needs an event because `hideGui` is not enough: 1.20.1 draws the chat all the same while a
 screen is open.

@@ -56,7 +56,7 @@ final class ModTools
         return all;
     }
 
-    private static String title(String name)
+    static String title(String name)
     {
         return Character.toUpperCase(name.charAt(0)) + name.substring(1).replace('_', ' ');
     }
