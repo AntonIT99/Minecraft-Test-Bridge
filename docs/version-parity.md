@@ -31,7 +31,7 @@ that is the point of the rule in `AGENTS.md`.
 | | 1.21.1 | 1.20.1 |
 | --- | --- | --- |
 | Plugin | `net.neoforged.moddev` | `net.neoforged.moddev.legacyforge` |
-| Extension | `neoForge { version = neo_version }` | `legacyForge { enable { forgeVersion = "1.20.1-47.4.29" } }` |
+| Extension | `neoForge { version = neo_version }` | `legacyForge { enable { forgeVersion = "1.20.1-47.4.32" } }` |
 | Java toolchain | 21 | 17 |
 | Plugin repositories | Gradle plugin portal only | plus `maven.minecraftforge.net` and `maven.parchmentmc.org` |
 | Mod metadata | `META-INF/neoforge.mods.toml` | `META-INF/mods.toml` |
